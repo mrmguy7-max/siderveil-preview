@@ -33,3 +33,11 @@ body[data-biome=crystal] #nebula{animation:none;transform:none}
 #living-nebula{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;visibility:hidden}#nebula.living{animation:none;filter:none}#nebula.living #living-nebula{visibility:visible}#nebula.living:before{opacity:0}
 
 #upgrade-controls{pointer-events:none}#upgrade-controls #upgrade{pointer-events:auto}
+
+/* Contextual world action: deliberately small and positioned in unoccupied battlefield space. */
+#upgrade-controls{position:absolute;display:block;z-index:3;left:auto;top:auto;right:auto;bottom:auto;transform:none;pointer-events:none;border:0;padding:0;background:none;box-shadow:none;white-space:nowrap}
+#upgrade-controls[hidden]{display:none}
+#upgrade-controls #upgrade{pointer-events:auto;min-width:78px;min-height:44px;padding:4px 7px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:1px;border:1px solid #8af1f4;border-radius:12px;background:linear-gradient(155deg,#134d68f5,#0d2342f3);box-shadow:0 0 12px #55d7e755;font-weight:700;line-height:1.05;text-align:center}
+#upgrade-controls #upgrade-main{font-size:12px;letter-spacing:.1px}
+#upgrade-controls #upgrade-detail{display:block;font-size:9px;color:#c8f0f9;font-weight:600;line-height:1.1}
+#upgrade-controls #upgrade:disabled{opacity:.78;border-color:#8bacc0;background:#172c45e8;box-shadow:none}
