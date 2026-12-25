@@ -25,11 +25,12 @@ export const BIOMES=Object.freeze([
  biome('crystalline','Crystalline Vault',51,'prism','Prismatic refraction','Light bends through crystalline wells and alters arrivals.'),
  biome('plasma','Plasma Tempest',61,'storm','Ion storms','Time your conquests around roaming electromagnetic storms.'),
  biome('fauna','Astral Fauna',71,'migration','Migrating leviathans','Follow or evade the wandering cosmic giants.'),
+ biome('fungus','Astral Mycelium',91,'mycelium','Spore blooms','Life pulses through luminous fungal colonies. Capture neighboring worlds to nourish your network.'),
  biome('warped','Starlight: The Incursion',81,'rift','Spacefold rifts','The route home has shattered into impossible geometry.','warped',true)
 ]);
 export const getBiome=id=>BIOMES.find(b=>b.id===id||b.from===Number(id))??null;
 export const MASTERY=Object.freeze({stars:25,clears:10});
-export const RELEASED=90;
+export const RELEASED=100;
 export function grade(report,level){if(!report||report.winner!=='blue')return 0;return report.time<=level.par&&report.retention>=level.retention?3:report.time<=level.par*1.8?2:1}
 // Upgrades introduced conservatively while preserving the original tutorial and campaign topology.
 // Each entry maps site ids to [maximum tier, initial tier]. Unspecified sites remain level 1.
@@ -66,6 +67,7 @@ const prism=(x,y,r,id='lens')=>z(id,'prism',x,y,r);
 const storm=(x,y,r,dx=.6,dy=.3,phase=0,period=15,id='ion')=>z(id,'storm',x,y,r,{dx,dy,phase,period});
 const migrate=(x,y,r,phase=0,period=18,id='migration')=>z(id,'migration',x,y,r,{phase,period});
 const pair=(x1,y1,x2,y2,r,id='fold')=>[z(id+'a','rift',x1,y1,r,{pair:id+'b'}),z(id+'b','rift',x2,y2,r,{pair:id+'a'})];
+const mycelium=(x,y,r,id='colony')=>z(id,'mycelium',x,y,r);
 const ai=(opening,interval,aggression)=>[opening,interval,aggression];
 const rival=(ai,powers=[],skills=[])=>({ai,powers,skills});
 const board=(biome,id,title,tag,brief,par,retention,aiArgs,sites,zones=[],powers=[],violet=null,rivalSkins={})=>{
@@ -171,8 +173,28 @@ const warped=[
  board('warped',89,'The Long Eclipse','Take the world they built','The crown is fully developed; taking it resets its tier. Use the rifts to take the escort from behind and cut its reinforcements.',166,.31,ai(4.9,4.6,.71),'B11,18,56,3 B13,81,53,3 B35,49,34,3 N46,12,16,3 N47,89,15,3 O67,17,40,3,2 O73,49,50,5,5 O74,84,39,3,3 O91,50,28',[...pair(30,34,77,67,8,'north'),...pair(35,69,68,29,8,'south')],['rift','singularity','stasis']),
  board('warped',90,'AetherVeil','Restore Starlight','This is the place your journey began, remade by the incursion. The invader wields a long-lived singularity. Conquer its developed crown, reunite the constellation, and bring the stars home.',175,.30,ai(4.0,3.9,.74),'B11,47,68,3,3 B24,13,42,3,2 B27,88,41,3,2 N45,13,16,3 N46,88,17,3 N53,50,21,5 O70,14,42,3,3 O75,85,43,3,3 O88,50,70,5,5',[...pair(34,34,80,67,9,'west'),...pair(36,70,71,30,9,'east')],['rift','singularity','stasis'])
 ];
+const fungus=[
+ board('fungus',91,'First Spores','Claim a living cluster','Capture a world within the glowing mycelium while you own another world inside it. Nearby allies receive a small burst of units.',125,.35,ai(6.3,5.7,.62),'B18,32,52,3,2 B20,83,39,3 N44,35,13,3 N48,78,14,2 O76,21,35,3,2 O84,78,34,3',[mycelium(35,39,24)],['harvest']),
+ board('fungus',92,'Velvet Cap','Capture in the right order','Own an anchor inside the colony before attacking its neighbor; keep your anchor defended so rivals cannot turn the pulse against you.',128,.35,ai(6.1,5.5,.63),'B15,50,57,3,2 B41,13,35,3 N39,82,14,2 N54,46,17,3 O75,13,37,3,2 O79,82,36,3 O90,49,29',[mycelium(37,42,30)],['harvest','stasis']),
+ board('fungus',93,'Twin Sporebeds','Race both blooms','Two separate colonies recharge independently. Use one capture pulse while staging forces toward the other.',131,.34,ai(5.9,5.4,.64),'B12,18,52,3 B82,19,49,3 B16,50,28,2 N43,12,14,2 N62,80,15,3 O31,83,37,3,2 O77,48,38,3,2 O90,84,28',[mycelium(32,23,25,'amber'),mycelium(73,72,26,'violet')],['harvest','gravity']),
+ board('fungus',94,'The Scarlet Truffle','Develop a fertile stronghold','A neutral cap-five star is inside the colony. Take a smaller anchor first to make its capture strengthen your own network.',134,.34,ai(5.8,5.3,.65),'B13,16,61,3,2 B22,80,39,3 N41,15,14,3 N55,49,20,5 N42,85,14,2 O77,17,39,3,2 O78,80,37,3 O91,50,28',[mycelium(50,36,30)],['harvest','corona']),
+ board('fungus',95,'Crescent Hyphae','Hold a foothold','A rival begins beside your isolated world within the colony. Reinforce it, or use another capture to strengthen its defense.',137,.34,ai(5.7,5.2,.66),'B13,48,59,3,2 B65,15,24,2 B17,82,41,3 N45,19,15,3 N53,81,15,3 O77,43,44,5,3 O88,12,35,3,2 O88,84,35,3',[mycelium(64,30,28)],['gravity','harvest','surge']),
+ board('fungus',96,'Ghost Chanterelles','Counter the rival colony','A rival already controls two worlds in the same colony. Attack its isolated flank while the central network is recharging.',140,.33,ai(5.6,5.1,.67),'B13,16,55,3,2 B14,83,50,3 B35,49,31,2 N48,12,15,3 N49,88,14,2 O68,48,44,5,3 O80,15,39,3,2 O85,85,36,3',[mycelium(72,31,30)],['harvest','gravity','tidewall']),
+ board('fungus',97,'The Lantern Forest','Fight among overlapping blooms','Two glowing colonies meet in the middle. Captures can feed one ready colony, never both; attack through the wing with a stronger foothold.',144,.33,ai(5.4,5,.68),'B18,17,55,3 B80,82,53,3 B39,28,32,3 N13,79,17,5 N91,31,15,3 O57,53,47,5,4 O34,82,37,3,2 O71,13,36,3,2',[mycelium(42,37,28,'gold'),mycelium(65,62,27,'rose')],['harvest','singularity','stasis']),
+ board('fungus',98,'The Sporebound Court','Manage a second invader','A verdant expedition has crossed into the fungal nebula. Both rivals can trigger the colony; secure a shared anchor before committing.',147,.33,ai(5.5,5,.69),'B12,44,65,3,2 B26,13,39,3 B27,86,38,3 N50,47,21,5 O73,15,45,3,2 O90,44,37,3 V65,85,42,3,2 V91,85,30,2',[mycelium(49,66,34)],['harvest','gravity','stasis'],rival(ai(6.0,5.5,.64),['gravity','corona']),{violet:'verdant'}),
+ board('fungus',99,'The Silver Rhizome','Break the developed network','The rival holds a cap-five crown connected to its escorts. Capture an escort before striking the heart, and deny their next reinforcement bloom.',151,.32,ai(5.1,4.7,.70),'B12,18,59,3 B13,82,56,3 B34,49,37,3 N46,12,17,3 N47,89,17,3 O67,18,45,3,2 O73,50,54,5,5 O75,83,42,3,3 O91,49,29',[mycelium(74,33,25,'upper'),mycelium(63,75,24,'lower')],['harvest','singularity','corona']),
+ board('fungus',100,'Heart of Mycelium','Conquer the living network','The ancient crown is surrounded by colonies. Capture nearby anchors, time your bloom, and unite the final frontier.',155,.32,ai(4.8,4.4,.72),'B12,47,68,3,2 B24,13,43,3 B27,88,42,3 N45,13,18,3 N46,88,18,3 N53,49,23,5 O70,14,46,3,3 O75,85,44,3,3 O88,50,62,5,5',[mycelium(45,37,27,'near'),mycelium(77,64,29,'crown')],['harvest','singularity','undertow'])
+];
+
 const freezeSite=s=>Object.freeze({...s});
 const freezeLevel=l=>Object.freeze({...l,sites:Object.freeze(l.sites.map(freezeSite)),zones:Object.freeze(l.zones.map(z=>Object.freeze({...z}))),
   ai:Object.freeze([...l.ai]),rivals:Object.freeze(Object.fromEntries(Object.entries(l.rivals).map(([k,R])=>[k,Object.freeze({...R,ai:Object.freeze([...R.ai]),powers:Object.freeze([...R.powers]),skills:Object.freeze([...R.skills])})]))),rivalSkins:Object.freeze({...l.rivalSkins})});
-export const LEVELS=Object.freeze([...starlight,...reef,...verdant,...insectoid,...microbial,...crystalline,...plasma,...fauna,...warped].map(freezeLevel));
+export const LEVELS=Object.freeze([...starlight,...reef,...verdant,...insectoid,...microbial,...crystalline,...plasma,...fauna,...warped,...fungus].map(freezeLevel));
 export const getLevel=n=>LEVELS[Number(n)-1]?.id===Number(n)?LEVELS[Number(n)-1]:null;
+
+/** Stable record identifiers remain numeric append-only. Display and navigation use campaign order. */
+export const CAMPAIGN_ORDER=Object.freeze([...Array.from({length:80},(_,i)=>i+1),...Array.from({length:10},(_,i)=>i+91),...Array.from({length:10},(_,i)=>i+81)]);
+export const displayLevel=id=>{const index=CAMPAIGN_ORDER.indexOf(Number(id));return index<0?null:index+1};
+export const nextLevel=id=>{const i=CAMPAIGN_ORDER.indexOf(Number(id));return i<0?null:CAMPAIGN_ORDER[i+1]??null};
+export const previousLevel=id=>{const i=CAMPAIGN_ORDER.indexOf(Number(id));return i<1?null:CAMPAIGN_ORDER[i-1]??null};
+export const displayBiomeOrdinal=id=>{const i=BIOMES.findIndex(b=>b.id===id);return i<0?null:i+1};
