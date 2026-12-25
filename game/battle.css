@@ -41,3 +41,23 @@ body[data-biome=crystal] #nebula{animation:none;transform:none}
 #upgrade-controls #upgrade-main{font-size:12px;letter-spacing:.1px}
 #upgrade-controls #upgrade-detail{display:block;font-size:9px;color:#c8f0f9;font-weight:600;line-height:1.1}
 #upgrade-controls #upgrade:disabled{opacity:.78;border-color:#8bacc0;background:#172c45e8;box-shadow:none}
+
+/* A brief center-screen encounter, with a small always-available objective/goal guide. */
+#goal-hud{display:flex;flex-direction:column;gap:1px;flex:1;min-width:0;max-width:420px;align-self:center}
+#goal-hud #balance{width:100%;max-width:none;min-width:0;flex:none}
+#brief-info{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;width:100%;padding:0 5px;border:0;border-radius:8px;background:#09183366;box-shadow:none;font-size:10px;font-weight:600;color:#dcebf6;white-space:nowrap;pointer-events:auto}
+#brief-info .info-mark{display:grid;place-items:center;width:15px;height:15px;flex:none;border:1px solid #99d9eaa0;border-radius:50%;font-family:Georgia,serif;font-size:11px;color:#a7efff}
+#briefing{position:absolute;inset:0;z-index:9;display:grid;place-items:center;padding:14px;background:#030719b8;backdrop-filter:blur(3px);pointer-events:auto}
+#briefing[hidden]{display:none!important}
+.brief-card{width:min(100%,460px);max-height:100%;overflow:auto;display:flex;flex-direction:column;align-items:stretch;gap:10px;padding:22px 22px 18px;border:1px solid #9cddf693;border-radius:20px;background:linear-gradient(155deg,#102a45f5,#0b102df7);box-shadow:0 0 30px #3bdcf040,0 12px 35px #020515d9;text-align:left}
+#brief-kicker{font-size:10px;letter-spacing:1.8px;font-weight:700;color:#a2e5f7}
+#brief-title{font-family:Georgia,serif;font-size:clamp(25px,7vw,35px);font-weight:500;line-height:1.1;margin:0;color:#fff0c6}
+#brief-content{display:flex;flex-direction:column;gap:8px;font-size:14px;line-height:1.35;color:#eff7fd}
+#brief-content b{display:block;font-size:13px;color:#a6efff;margin-bottom:2px}
+#brief-content p{margin:0}
+.brief-advice{font-size:12px;color:#c3d9ea}
+.brief-objective,#brief-goals{margin:0;font-size:11px;line-height:1.3;color:#c5dbea}
+#brief-goals{border-top:1px solid #9ac6e936;padding-top:8px}
+#dismiss{position:static;min-height:44px;min-width:110px;width:100%;padding:8px 16px;border:1px solid #fff0bb;background:linear-gradient(110deg,#ffeca5,#e0b56b);color:#16213a;font-size:15px;font-weight:800;box-shadow:0 0 15px #ffe0a341;transform:none}
+@media(orientation:portrait){#goal-hud{grid-column:1/-1;grid-row:2;max-width:none}#goal-hud #balance{height:9px}#brief-info{min-height:34px;font-size:11px}#notice{top:112px}}
+@media(max-height:400px) and (orientation:landscape){#goal-hud{max-width:230px}#brief-info{min-height:38px;font-size:9px}#briefing{padding:9px}.brief-card{width:min(100%,510px);gap:5px;padding:11px 16px}.brief-card #brief-title{font-size:25px}#brief-content{font-size:12px;line-height:1.22;gap:4px}#brief-content b{font-size:11px}.brief-objective,#brief-goals{font-size:10px;line-height:1.2}#brief-goals{padding-top:4px}#dismiss{min-height:38px;font-size:13px}#notice{top:67px}}
