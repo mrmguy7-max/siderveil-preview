@@ -28,8 +28,40 @@ function renderSite(s,t){const p=position(s),R=radius(s),c=palette[s.owner],phas
 for(let i=0;i<14;i++){let a=i*Math.PI/7+phase*.12+s.x*8, h=1.02+.24*(.5+.5*Math.sin(i*7.21+phase*.8));ctx.strokeStyle=c[1]+(s.owner==='neutral'?'26':'53');ctx.lineWidth=i%4===0?1.45:.65;ctx.shadowColor=c[1];ctx.shadowBlur=3;ctx.beginPath();ctx.moveTo(Math.cos(a)*R*.91,Math.sin(a)*R*.91);ctx.bezierCurveTo(Math.cos(a+.13)*R*h*1.5,Math.sin(a+.13)*R*h*1.5,Math.cos(a+.3)*R*h*.9,Math.sin(a+.3)*R*h*.85,Math.cos(a+.58)*R*.94,Math.sin(a+.58)*R*.94);ctx.stroke()}ctx.shadowBlur=0;}
 if(selected.has(s.id)){ctx.strokeStyle='#f3ffff';ctx.lineWidth=2;ctx.shadowColor='#6effff';ctx.shadowBlur=9;ctx.beginPath();ctx.arc(0,0,R+7,0,6.283);ctx.stroke();ctx.shadowBlur=0}
 ctx.restore();let text=String(Math.floor(s.units));ctx.font='700 '+clamp(R*.67,13,23)+'px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';let tw=ctx.measureText(text).width+20,yy=y+R+12;ctx.fillStyle='#07162bde';ctx.beginPath();ctx.roundRect(x-tw/2,yy-10,tw,22,10);ctx.fill();ctx.strokeStyle=c[0]+'88';ctx.lineWidth=.7;ctx.stroke();ctx.fillStyle='#fff';ctx.fillText(text,x,yy+1);if(s.owner==='neutral'&&ready){ctx.font='600 10px system-ui';ctx.fillStyle='#eee7ff';ctx.fillText('NEUTRAL',x,yy+22)}}
-function ship(x,y,a,size,c){ctx.save();ctx.translate(x,y);ctx.rotate(a);const trail=ctx.createLinearGradient(-size*3,0,size,0);trail.addColorStop(0,c[1]+'00');trail.addColorStop(1,c[1]+'ff');ctx.fillStyle=trail;ctx.beginPath();ctx.moveTo(-size*3,0);ctx.lineTo(size*.7,-size*.5);ctx.lineTo(size*.7,size*.5);ctx.closePath();ctx.fill();ctx.fillStyle=c[0];ctx.shadowColor=c[1];ctx.shadowBlur=5;ctx.beginPath();ctx.moveTo(size*1.2,0);ctx.lineTo(-size,-size*.7);ctx.lineTo(-size*.25,0);ctx.lineTo(-size,size*.7);ctx.closePath();ctx.fill();ctx.restore()}
-function renderFleet(f,t){let p=position(f),z=position(b.destination(f)),a=Math.atan2(z.y-p.y,z.x-p.x),c=palette[f.owner],n=Math.min(34,Math.ceil(f.units)),size=clamp(Math.min(W,H)/115*zoom,2,5);if(!f.moving)a=t*.16;for(let i=0;i<n;i++){let row=Math.floor(i/5),col=i%5-2,dx=-row*size*3,dy=col*size*2.5+Math.sin(i*2.7+t*3)*size*.3;let x=p.x+Math.cos(a)*dx-Math.sin(a)*dy,y=p.y+Math.sin(a)*dx+Math.cos(a)*dy;ship(x,y,a,size,c)}if(selectedFleets.has(f.id)||!f.moving){ctx.strokeStyle=c[0]+'a8';ctx.setLineDash([4,4]);ctx.lineWidth=1.25;ctx.beginPath();ctx.arc(p.x,p.y,Math.max(14,size*6),0,6.283);ctx.stroke();ctx.setLineDash([]);ctx.font='700 12px system-ui';ctx.textAlign='center';ctx.fillStyle='#fff';ctx.fillText(String(Math.floor(f.units)),p.x,p.y+size*8)}}
+/* Render-only swarm. Stable per-unit identities and bounded offsets around the true
+   fleet center; no simulation RNG, model writes, or change to the hit radius. */
+const swarmStyles=Object.freeze({original:Object.freeze({shape:"organic"}),aurora:Object.freeze({shape:"organic"})});
+const swarmStyle=swarmStyles[progress.skin]??swarmStyles.original,swarmSprites=new Map();
+function swarmSprite(c,bend){
+ const key=c[0]+c[1]+bend;if(swarmSprites.has(key))return swarmSprites.get(key);
+ const tile=document.createElement('canvas');tile.width=72;tile.height=36;const g=tile.getContext('2d');
+ const trail=g.createLinearGradient(0,18,55,18);trail.addColorStop(0,c[1]+'00');trail.addColorStop(.58,c[1]+'60');trail.addColorStop(1,c[1]+'df');
+ g.fillStyle=trail;g.beginPath();g.moveTo(3,18+bend*10);g.quadraticCurveTo(27,18-bend*7,51,15);g.lineTo(55,21);g.quadraticCurveTo(26,19+bend*3,3,18+bend*10);g.closePath();g.fill();
+ const aura=g.createRadialGradient(54,18,1,54,18,15);aura.addColorStop(0,c[0]+'dd');aura.addColorStop(.42,c[1]+'91');aura.addColorStop(1,c[1]+'00');g.fillStyle=aura;g.fillRect(39,3,30,30);
+ g.fillStyle=c[0];g.beginPath();g.ellipse(54,18,5.6,3.6,0,0,Math.PI*2);g.fill();g.fillStyle='#ffffffd0';g.beginPath();g.ellipse(55,17,2.6,1.5,0,0,Math.PI*2);g.fill();
+ swarmSprites.set(key,tile);return tile;
+}
+function swarmSeed(id,i,lane){let n=Math.imul(id+1,1103515245)^Math.imul(i+1,1597334677)^Math.imul(lane+1,2246822519);n=Math.imul(n^(n>>>16),2246822519);return ((n^(n>>>13))>>>0)/4294967296}
+function renderFleet(f,t){
+ const p=position(f),z=position(b.destination(f)),heading=Math.atan2(z.y-p.y,z.x-p.x),c=palette[f.owner],n=Math.min(34,Math.ceil(f.units));
+ const size=clamp(Math.min(W,H)/125*zoom,1.8,4.2),phase=reduce?0:t;
+ const span=Math.min(24,Math.max(2.5,Math.sqrt(n)*4.35))*Math.min(1,Math.sqrt(zoom));
+ const travel=f.moving&&dist(p,z)>1;
+ const flow=travel?heading:0,co=Math.cos(flow),si=Math.sin(flow);
+ const stretch=travel&&swarmStyle.shape==="organic"?1.12:1,opening=reduce?1:1+.08*Math.sin(phase*1.35+f.id);
+ for(let i=0;i<n;i++){
+   const r0=swarmSeed(f.id,i,0),r1=swarmSeed(f.id,i,1),r2=swarmSeed(f.id,i,2),r3=swarmSeed(f.id,i,3);
+   const a=i*2.399963+r0*.65+(travel?.14:.32)*Math.sin(phase*(.65+r1*.45)+r2*6.283);
+   const r=Math.sqrt((i+.35)/n)*span*(.85+.15*r1)*opening;
+   const drift=reduce?0:Math.sin(phase*(1.2+r2*.7)+r3*6.283)*Math.min(3.5,span*.19);
+   const dx=Math.cos(a)*r*stretch+(travel?drift*.55:drift),dy=Math.sin(a)*r*(travel?.76:1)+drift;
+   const x=p.x+co*dx-si*dy,y=p.y+si*dx+co*dy;
+   const aim=travel?heading+(r3-.5)*.85+(reduce?0:.28*Math.sin(phase*(1.6+r2)+r1*6.283)):a+Math.PI*.5+(reduce?0:.35*Math.sin(phase+r2*6.283));
+   const s=size*(.72+.43*r2),length=s*(travel?1.85:1.22);
+   ctx.save();ctx.translate(x,y);ctx.rotate(aim);ctx.globalAlpha=.83+.17*r0;ctx.drawImage(swarmSprite(c,r1<.5?-1:1),-length*3, -s*1.05,length*4,s*2.1);ctx.restore();
+ }
+ if(selectedFleets.has(f.id)||!f.moving){ctx.strokeStyle=c[0]+'a8';ctx.setLineDash([4,4]);ctx.lineWidth=1.25;ctx.beginPath();ctx.arc(p.x,p.y,Math.max(14,size*6,span*1.2),0,6.283);ctx.stroke();ctx.setLineDash([]);ctx.font='700 12px system-ui';ctx.textAlign='center';ctx.fillStyle='#fff';ctx.fillText(String(Math.floor(f.units)),p.x,p.y+Math.max(size*8,span*1.5))}
+}
 function event(e){if(e.type==='capture'){fx.push({pos:e.pos,t:real,owner:e.owner,type:'capture'});notice(e.owner==='blue'?'Star captured! It now grows your fleet.':'The rival captured a star.');}if(e.type==='blink'){fx.push({pos:e.from,to:e.to,t:real,owner:'blue',type:'blink'});notice('BLINK • fleet jumped across space');}if(e.type==='gravity'||e.type==='stasis'){fx.push({pos:e.pos,t:real,owner:'blue',type:'capture'});notice(e.type==='gravity'?'GRAVITY WELL • bends rival fleets':'TIME FOLD • freezes rival movement and production')}if(e.type==='clash'||e.type==='arrival')fx.push({pos:e.pos,t:real,owner:e.owner,type:'spark'})}
 function effects(){fx=fx.filter(f=>real-f.t<(f.type==='capture'?1.4:.75));for(const f of fx){let p=position(f.pos),a=1-(real-f.t)/(f.type==='capture'?1.4:.75),c=palette[f.owner]??palette.blue;ctx.save();ctx.globalAlpha=a;ctx.strokeStyle=c[0];ctx.lineWidth=2;ctx.shadowColor=c[1];ctx.shadowBlur=16;let r=(1-a)*70+5;ctx.beginPath();ctx.arc(p.x,p.y,r,0,6.283);ctx.stroke();if(f.to){const q=position(f.to);ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke();glow(q.x,q.y,50,c[1])}ctx.restore()}}
 function notice(msg){$('notice').textContent=msg;noticeUntil=real+3.3}
