@@ -1,0 +1,193 @@
+import {getLevel} from './levels.mjs';
+import {POWER_DEFS,SKILLS,allPowerIds,validSkills,normalizeLoadout,grade} from './powers.mjs';
+export const STEP=.05;
+export const FACTIONS=Object.freeze(['blue','orange','violet']);
+const OWNERS=[...FACTIONS,'neutral'],POWERS=allPowerIds,OUTCOMES=[null,...FACTIONS,'defeat','draw'],ZONES=['current','thorn','hive','mucus','prism','storm','migration','rift'];
+const finite=(n,min,max)=>Number.isFinite(n)&&n>=min&&n<=max,dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),clamp=(n,a,z)=>Math.max(a,Math.min(n,z)),integer=(n,min=0,max=1e7)=>Number.isInteger(n)&&n>=min&&n<=max,zeros=()=>Object.fromEntries(POWERS.map(p=>[p,0])),deep=x=>JSON.parse(JSON.stringify(x)),own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k),vec=(a,b)=>{let dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);return {x:d?dx/d:0,y:d?dy/d:0,d}};
+export const cost=tier=>[0,10,16,22,28][tier]??null;
+export const production=s=>s.rate*(1+.4*(s.development-1));
+const aiDefaults=[7,6,.55];
+const validAI=ai=>Array.isArray(ai)&&ai.length===3&&finite(ai[0],0,120)&&finite(ai[1],.5,120)&&finite(ai[2],0,2);
+function normalizeSite(s){const x={id:s.id,owner:s.owner,units:s.units,x:s.x,y:s.y,rate:s.rate??1,cap:s.cap??1,development:s.development??1};
+ if(typeof x.id!=='string'||!x.id||!OWNERS.includes(x.owner)||!finite(x.units,0,10000)||!finite(x.x,0,1)||!finite(x.y,0,1)||!finite(x.rate,.05,10)||!integer(x.cap,1,5)||!integer(x.development,1,x.cap))throw Error('Invalid authored site');return x}
+function normalizeZone(z,i){let q={id:String(z.id??'zone-'+i),kind:z.kind,x:z.x,y:z.y,r:z.r,dx:z.dx??0,dy:z.dy??0,phase:z.phase??0,period:z.period??14,pair:z.pair??null};
+ if(!q.id||!ZONES.includes(q.kind)||!finite(q.x,0,1)||!finite(q.y,0,1)||!finite(q.r,.06,.36)||!finite(q.dx,-1,1)||!finite(q.dy,-1,1)||!finite(q.phase,-20,20)||!finite(q.period,3,120)||!(q.pair===null||typeof q.pair==='string'))throw Error('Invalid authored zone');return q}
+function normalizeRival(l,id){const authored=l.rivals?.[id]??{},ai=authored.ai??l.ai??aiDefaults,skills=authored.skills??[],powers=authored.powers??[];
+ if(!validAI(ai)||!validSkills(skills)||!Array.isArray(powers)||powers.length>3||new Set(powers).size!==powers.length||powers.some(p=>!own(POWER_DEFS,p)))throw Error('Invalid authored rival');
+ return{ai:[...ai],skills:[...skills],powers:[...powers]}}
+export class Battle {
+ constructor(level=1,skills=[],loadout=null){
+  const l=getLevel(level);if(!l||!validSkills(skills)||!Array.isArray(l.sites)||l.sites.length<2||l.sites.length>64)throw Error('Unknown operation or invalid skills/sites');
+  this.level=l.id;this.skills=Object.freeze([...skills].sort());this.loadout=Object.freeze(normalizeLoadout(loadout,this.skills));
+  this.sites=l.sites.map(normalizeSite);if(new Set(this.sites.map(s=>s.id)).size!==this.sites.length||!this.sites.some(s=>s.owner==='blue'))throw Error('Invalid authored factions');
+  this.factions=FACTIONS.filter(id=>this.sites.some(s=>s.owner===id));if(this.factions.length<2)throw Error('No rival');
+  this.zones=(l.zones??[]).map(normalizeZone);if(this.zones.length>24||new Set(this.zones.map(z=>z.id)).size!==this.zones.length)throw Error('Duplicate/too many zones');
+  for(const z of this.zones)if(z.kind==='rift'&&!this.zones.some(q=>q.kind==='rift'&&q.id===z.pair&&q.pair===z.id&&q.id!==z.id))throw Error('Rift requires mutual pair');
+  this.rivals=Object.fromEntries(this.factions.filter(x=>x!=='blue').map(id=>[id,normalizeRival(l,id)]));
+  this.levelPin=JSON.stringify({id:this.level,biome:l.biome??'starlight',par:l.par,retention:l.retention,sites:this.sites,zones:this.zones,rivals:this.rivals});
+  this.fleets=[];this.fields=[];this.tick=0;this.acc=0;this.seq=0;this.fieldSeq=0;this.orders=0;this.captures=0;
+  this.ownerCooldowns=Object.fromEntries(this.factions.map(id=>[id,zeros()]));this.cooldowns=this.ownerCooldowns.blue;this.ownerCasts=Object.fromEntries(this.factions.map(id=>[id,zeros()]));this.casts=this.ownerCasts.blue;
+  this.nextAI=Object.fromEntries(Object.entries(this.rivals).map(([id,r])=>[id,Math.round(r.ai[0]/STEP)]));
+  this.generated=0;this.blueLost=0;this.displaced=0;this.frozen=0;this.upgrades=Object.fromEntries(this.factions.map(id=>[id,0]));this.upgradeSpent=Object.fromEntries(this.factions.map(id=>[id,0]));this.zoneEvents=Object.fromEntries(ZONES.map(id=>[id,0]));
+  this.events=[];this.result=null;this.startBlue=this.total('blue');
+ }
+ get time(){return this.tick*STEP} get cooldown(){return this.cooldowns.blink*STEP} get blinks(){return this.casts.blink}
+ site(id){return this.sites.find(s=>s.id===id)} destination(f){return f.target.site?this.site(f.target.site):f.target}
+ valid(d){return !!(d&&(d.site?typeof d.site==='string'&&!!this.site(d.site):finite(d.x,0,1)&&finite(d.y,0,1)))}
+ total(owner){return this.sites.filter(s=>s.owner===owner).reduce((n,s)=>n+s.units,0)+this.fleets.filter(f=>f.owner===owner).reduce((n,f)=>n+Math.max(0,f.units),0)}
+ availablePowers(owner='blue'){return [...(owner==='blue'?this.loadout:this.rivals[owner]?.powers??[])]}
+ hasPower(p,owner='blue'){return this.availablePowers(owner).includes(p)}
+ hasUpgrade(p,owner='blue'){return (owner==='blue'?this.skills:this.rivals[owner]?.skills??[]).includes(p)}
+ upgrade(id,owner='blue'){const s=this.site(id),debit=s&&cost(s.development);if(this.result||!this.factions.includes(owner)||!s||s.owner!==owner||s.development>=s.cap||!debit||s.units<debit)return false;s.units-=debit;s.development++;this.upgrades[owner]++;this.upgradeSpent[owner]+=debit;this.events.push({type:'upgrade',owner,pos:{x:s.x,y:s.y},site:id,amount:debit,level:s.development});return true}
+ spawn(owner,units,x,y,target,moving=true){const f={id:++this.seq,owner,units,x,y,target:{...target},moving,initialUnits:units,phaseUntil:0,riftContact:null,riftUsed:false,riftCast:0};this.fleets.push(f);return f}
+ send(ids,d,pct=75,owner='blue'){if(this.result||!this.valid(d)||!Array.isArray(ids)||![25,50,75,100].includes(pct)||!this.factions.includes(owner))return false;let n=0;for(const id of new Set(ids)){const s=this.site(id);if(!s||s.owner!==owner||d.site===id)continue;const units=Math.floor(s.units*pct/100);if(units<1)continue;s.units-=units;this.spawn(owner,units,s.x,s.y,d,true);n++}if(owner==='blue'&&n)this.orders++;return n>0}
+ redirect(id,d,owner='blue'){if(this.result||!this.valid(d))return false;const f=this.fleets.find(f=>f.id===id&&f.owner===owner);if(!f)return false;f.target={...d};f.moving=true;f.riftUsed=false;f.riftContact=null;if(owner==='blue')this.orders++;return true}
+ field(kind,owner,pos,r,duration,extra={}){const def=POWER_DEFS[kind],field={id:++this.fieldSeq,kind,power:kind,owner,x:pos.x,y:pos.y,r,until:this.tick+Math.round(duration/STEP),color:def.color,...extra};this.fields.push(field);return field}
+ byField(kind,p,owner,same=true){return this.fields.find(a=>a.kind===kind&&(same?a.owner===owner:a.owner!==owner)&&dist(a,p)<a.r)}
+ zoneViews(){return this.zones.map(z=>{if(z.kind!=='migration')return {...z,active:z.kind!=='storm'||(this.time+z.phase)%z.period<z.period*.5};const a=this.time/z.period*Math.PI*2+z.phase;return {...z,x:clamp(z.x+.10*Math.cos(a),0,1),y:clamp(z.y+.07*Math.sin(a),0,1),active:true}})}
+ nearestWorld(pos,owner){return this.sites.filter(s=>s.owner===owner).sort((a,b)=>dist(a,pos)-dist(b,pos)||a.id.localeCompare(b.id))[0]}
+ fleetTarget(target,owner){let ids=Array.isArray(target)?target:integer(target,1)?[target]:Array.isArray(target?.fleetIds)?target.fleetIds:integer(target?.fleetId,1)?[target.fleetId]:[];return this.fleets.filter(f=>f.owner===owner&&ids.includes(f.id)&&f.units>0)}
+ cast(power,target,owner='blue'){
+  const def=POWER_DEFS[power];if(this.result||!def||!this.hasPower(power,owner)||this.ownerCooldowns[owner][power])return false;
+  let selected=[],site=null,pos=null,from=null,to=null,affected=0;
+  if(def.target==='fleet'){selected=this.fleetTarget(target,owner);if(power==='blink')selected=selected.filter(f=>f.moving);if(!selected.length)return false;pos={x:selected[0].x,y:selected[0].y}}
+  else if(def.target==='point'){if(!finite(target?.x,0,1)||!finite(target?.y,0,1))return false;pos={x:target.x,y:target.y}}
+  else {site=this.site(typeof target==='string'?target:target?.site);if(!site)return false;const ok=def.ownership==='friendly'?site.owner===owner:def.ownership==='rival'?site.owner!==owner&&site.owner!=='neutral':def.ownership==='neutral'?site.owner==='neutral':true;if(!ok)return false;pos={x:site.x,y:site.y}}
+  const upgrade=id=>this.hasUpgrade(id,owner),opponent=f=>f.owner!==owner&&f.units>0;
+  if(power==='blink'){
+   if(!upgrade('blink-group'))selected=selected.slice(0,1);
+   for(const f of selected){let z=this.destination(f);from={x:f.x,y:f.y};f.x+=(z.x-f.x)*.88;f.y+=(z.y-f.y)*.88;to={x:f.x,y:f.y};this.events.push({type:'blink',power,kind:power,from,to,pos:from,owner,fleet:f.id});affected++}
+  }else if(power==='recall'){
+   if(!upgrade('recall-group'))selected=selected.slice(0,1);
+   for(const f of selected){const s=this.nearestWorld(f,owner);if(!s)continue;from={x:f.x,y:f.y};to={x:s.x,y:s.y};s.units+=f.units;f.units=0;this.events.push({type:'power',power,kind:power,owner,pos:from,from,to,fleet:f.id});affected++}if(!affected)return false;this.fleets=this.fleets.filter(f=>f.units>0)
+  }else if(power==='shadow'){const f=selected[0];f.phaseUntil=this.tick+100;affected=1}
+  else if(power==='flare'||power==='arc'){
+   const candidates=this.fleets.filter(f=>opponent(f)&&dist(f,pos)<=def.radius).sort((a,b)=>dist(a,pos)-dist(b,pos)||a.id-b.id);
+   const hit=power==='arc'?candidates.slice(0,3):candidates;
+   if(power==='flare'&&upgrade('flare-chain')){const next=this.fleets.filter(f=>opponent(f)&&!hit.includes(f)&&dist(f,pos)<=def.radius+.09).sort((a,b)=>dist(a,pos)-dist(b,pos)||a.id-b.id)[0];if(next)hit.push(next)}
+   if(!hit.length)return false;let budget=power==='flare'?18:30;for(const f of hit){let n=Math.min(f.units,power==='arc'?10:7,budget);if(n<=0)continue;f.units-=n;this.lost(f.owner,n);budget-=n;affected+=n;this.events.push({type:'power',power,kind:power,owner,pos:{x:f.x,y:f.y},from:pos,to:{x:f.x,y:f.y},amount:n})}this.fleets=this.fleets.filter(f=>f.units>0)
+  }else if(power==='corona'){this.fields=this.fields.filter(a=>a.kind!=='corona'||a.site!==site.id);this.field(power,owner,pos,.055,def.duration,{site:site.id,shield:upgrade('corona-reflect')?24:15});affected=1}
+  else if(power==='heliostat'){this.fields=this.fields.filter(a=>a.kind!=='heliostat'||a.site!==site.id);this.field(power,owner,pos,.055,def.duration,{site:site.id});affected=1}
+  else if(power==='harvest'){const dest=this.nearestWorld(site,owner),n=Math.min(Math.floor(site.units),upgrade('harvest-bloom')?12:8);if(!dest||!n)return false;site.units-=n;this.spawn(owner,n,site.x,site.y,{site:dest.id},true);if(owner==='blue')this.generated+=n;affected=n;to={x:dest.x,y:dest.y}}
+  else if(power==='mass-eject'){const n=Math.min(18,Math.floor(site.units*.40));if(n<1)return false;const a=vec({x:.5,y:.5},site),x=clamp(site.x+(a.x||1)*.09,0,1),y=clamp(site.y+a.y*.09,0,1);site.units-=n;this.spawn(site.owner,n,x,y,{x,y},false);affected=n;to={x,y}}
+  else {const duration=def.duration+(power==='singularity'&&upgrade('gravity-deep')?2:0);this.field(power,owner,pos,def.radius,duration);affected=1;if(power==='surge'&&upgrade('surge-wave'))for(const f of this.fleets.filter(f=>f.owner===owner&&!f.moving&&dist(f,pos)<def.radius)){f.target={...pos};f.moving=true}}
+  this.ownerCooldowns[owner][power]=Math.round(def.cooldown/STEP);this.ownerCasts[owner][power]++;
+  if(power!=='blink'&&power!=='recall')this.events.push({type:'power',power,kind:power,owner,pos,from,to,amount:affected});this.resolveOutcome();return true;
+ }
+ blink(ids,owner='blue'){return this.cast('blink',{fleetIds:Array.isArray(ids)?ids:[ids]},owner)}
+ fieldPower(power,p,owner='blue'){return this.cast(power,p,owner)}
+ drain(){return this.events.splice(0)}
+ lost(owner,n){if(owner==='blue')this.blueLost+=n}
+ phaseProtected(f){return f.phaseUntil>this.tick||!!this.byField('veil',f,f.owner)||!!(this.hasUpgrade('stasis-safe',f.owner)&&this.byField('stasis',f,f.owner))||!!(this.hasUpgrade('temporal-shelter',f.owner)&&this.byField('chronosurge',f,f.owner))}
+ arrive(f){
+  const s=this.site(f.target.site);if(!s){f.moving=false;return}
+  if(s.owner===f.owner)s.units+=f.units;
+  else{
+   const shelter=this.fields.find(z=>z.kind==='corona'&&z.owner===s.owner&&z.site===s.id&&z.shield>0);
+   if(shelter){const n=Math.min(f.units,shelter.shield);shelter.shield-=n;f.units-=n;this.lost(f.owner,n)}
+   if(f.units>0&&this.zoneViews().some(z=>z.kind==='prism'&&dist(z,s)<z.r)){const n=Math.min(4,f.units*.15);f.units-=n;this.lost(f.owner,n);this.zoneEvents.prism++}
+   const loss=Math.min(s.units,f.units);this.lost(f.owner,loss);this.lost(s.owner,loss);
+   if(f.units>s.units){const oldOwner=s.owner,oldDevelopment=s.development;s.owner=f.owner;s.units=f.units-s.units;s.development=1;this.fields=this.fields.filter(a=>a.site!==s.id||a.owner===f.owner);if(f.owner==='blue')this.captures++;this.events.push({type:'capture',owner:f.owner,oldOwner,site:s.id,oldDevelopment,development:1,pos:{x:s.x,y:s.y}})}else s.units-=f.units;
+  }
+  this.events.push({type:'arrival',owner:f.owner,pos:{x:s.x,y:s.y}});f.units=0
+ }
+ aiPower(owner){const rival=this.rivals[owner],allied=this.fleets.filter(f=>f.owner===owner&&f.units>0),enemy=this.fleets.filter(f=>f.owner!==owner&&f.units>0&&!this.byField('veil',f,f.owner)),worlds=this.sites.filter(s=>s.owner===owner),threatened=worlds.map(s=>({s,threat:enemy.filter(f=>f.moving&&f.target.site===s.id).reduce((n,f)=>n+f.units,0)})).sort((a,b)=>b.threat-a.threat)[0];
+  for(const p of rival.powers){if(this.ownerCooldowns[owner][p])continue;const def=POWER_DEFS[p];let target=null;
+   if(def.target==='fleet'){const moving=allied.filter(f=>f.moving).sort((a,b)=>b.units-a.units)[0];if(moving&&moving.units>=7&&(p==='blink'||p==='shadow'))target={fleetIds:[moving.id]};else if(p==='recall'&&threatened?.threat>threatened?.s.units&&moving)target={fleetIds:[moving.id]}}
+   else if(def.target==='site'){if(def.ownership==='friendly'&&worlds.length){if(p==='corona'&&threatened?.threat>8)target={site:threatened.s.id};if(p==='heliostat')target={site:[...worlds].sort((a,b)=>production(b)-production(a))[0].id}}else if(def.ownership==='neutral'){const z=this.sites.filter(s=>s.owner==='neutral'&&s.units>=4).sort((a,b)=>b.units-a.units)[0];if(z)target={site:z.id}}else if(def.ownership==='rival'){const z=this.sites.filter(s=>s.owner!==owner&&s.owner!=='neutral'&&s.units>=15).sort((a,b)=>b.units-a.units)[0];if(z&&allied.some(f=>f.target.site===z.id))target={site:z.id}}}
+   else {const offensive=['gravity','orbital','singularity','stasis','flare','arc','tidewall','undertow'].includes(p);const source=offensive?enemy:allied.filter(f=>f.moving);const best=source.sort((a,b)=>b.units-a.units)[0];if(best&&best.units>=7)target={x:best.x,y:best.y};else if(p==='chronosurge'&&worlds.length>=2){const z=[...worlds].sort((a,b)=>production(b)-production(a))[0];target={x:z.x,y:z.y}}}
+   if(target&&this.cast(p,target,owner))return true;
+  }return false
+ }
+ aiParked(owner){
+  const parked=this.fleets.filter(f=>f.owner===owner&&!f.moving&&f.units>0).sort((a,b)=>b.units-a.units||a.id-b.id);
+  if(!parked.length)return false;
+  const f=parked[0],own=this.sites.filter(s=>s.owner===owner),hostile=this.sites.filter(s=>s.owner!==owner);
+  // A faction with only surviving fleets must actually fight for a world; it is
+  // never silently removed. A parked reserve may also reinforce a friendly world.
+  const reinforcements=own.map(s=>({s,threat:this.fleets.filter(q=>q.owner!==owner&&q.target.site===s.id&&!this.byField('veil',q,q.owner)).reduce((n,q)=>n+q.units,0)-s.units})).sort((a,b)=>b.threat-a.threat);
+  let target=reinforcements[0]?.threat>0?reinforcements[0].s:null;
+  if(!target&&hostile.length){const best=hostile.map(s=>({s,score:s.units+dist(f,s)*16-this.fleets.filter(q=>q.owner===owner&&q.target.site===s.id).reduce((n,q)=>n+q.units,0)*.6})).sort((a,b)=>a.score-b.score)[0];if(!own.length||best.score<f.units+10)target=best.s}
+  if(!target)target=this.nearestWorld(f,owner);
+  return !!target&&this.redirect(f.id,{site:target.id},owner)
+ }
+ ai(owner='orange'){
+  const r=this.rivals[owner];if(!r)return;this.aiParked(owner);const own=this.sites.filter(s=>s.owner===owner&&s.units>=9),targets=this.sites.filter(s=>s.owner!==owner);if(!own.length||!targets.length){this.aiPower(owner);return}
+  // Fair, current-state threat-aware purchases; the same debit/cap operation as player.
+  const invest=own.filter(s=>s.development<s.cap&&s.units>=cost(s.development)+14&&this.fleets.filter(f=>f.owner!==owner&&f.target.site===s.id&&!this.byField('veil',f,f.owner)).reduce((n,f)=>n+f.units,0)<s.units-cost(s.development)-8).sort((a,b)=>production(b)-production(a))[0];
+  if(invest&&this.upgrades[owner]*3+1<this.tick/80&&this.upgrade(invest.id,owner))return;
+  this.aiPower(owner);let best=null;
+  for(const s of own)for(const z of targets){let d=dist(s,z),allied=this.fleets.filter(f=>f.owner===owner&&f.target.site===z.id).reduce((n,f)=>n+f.units,0),rival=this.fleets.filter(f=>f.owner!==owner&&f.target.site===z.id&&!this.byField('veil',f,f.owner)).reduce((n,f)=>n+f.units,0),atRisk=this.fleets.filter(f=>f.owner!==owner&&f.target.site===s.id&&!this.byField('veil',f,f.owner)).reduce((n,f)=>n+f.units,0),score=s.units*r.ai[2]+allied*.65-z.units-rival*.20-d*9-(atRisk>s.units*.6?atRisk*.4:0)+(z.owner==='neutral'?4:0);if(!best||score>best.score)best={s,z,score}}
+  if(best&&best.score>-(this.level>=5?8:3)){this.send([best.s.id],{site:best.z.id},this.level>=8&&best.s.units>=26?75:50,owner);return}
+  // Later biomes: when no single source has an advantageous move, coordinate a
+  // real current-state reserve attack. Same paid send path; no bonus units.
+  if(this.level<=10)return;
+  const reserves=own.filter(s=>s.units>=38&&this.fleets.filter(f=>f.owner!==owner&&f.target.site===s.id&&!this.byField('veil',f,f.owner)).reduce((n,f)=>n+f.units,0)<s.units*.35);
+  let coordinated=null;
+  for(const z of targets){
+   const sources=[...reserves].sort((a,b)=>dist(a,z)-dist(b,z)||b.units-a.units).slice(0,3);
+   if(sources.length<2)continue;
+   const pct=sources.reduce((n,s)=>n+s.units,0)/sources.length>=60?75:50,
+         paid=sources.reduce((n,s)=>n+Math.floor(s.units*pct/100),0),
+         incoming=this.fleets.filter(f=>f.owner===owner&&f.target.site===z.id).reduce((n,f)=>n+f.units,0),
+         reinforcement=this.fleets.filter(f=>f.owner===z.owner&&f.target.site===z.id).reduce((n,f)=>n+f.units,0),
+         required=(z.units+reinforcement)*1.16+7,
+         score=paid+incoming-required-sources.reduce((n,s)=>n+dist(s,z)*7,0);
+   if(paid+incoming>=required&&(!coordinated||score>coordinated.score))coordinated={z,sources,pct,score};
+  }
+  if(coordinated)this.send(coordinated.sources.map(s=>s.id),{site:coordinated.z.id},coordinated.pct,owner)
+ }
+ advance(){
+  if(this.result)return;this.tick++;for(const id of this.factions)for(const p of POWERS)this.ownerCooldowns[id][p]=Math.max(0,this.ownerCooldowns[id][p]-1);
+  this.fields=this.fields.filter(f=>f.until>this.tick&&(f.kind!=='corona'||f.shield>0));const zones=this.zoneViews(),inZone=(kind,p)=>zones.find(z=>z.kind===kind&&z.active&&dist(z,p)<z.r),adverse=(kind,p)=>this.byField(kind,p,p.owner,false),friendly=(kind,p)=>this.byField(kind,p,p.owner);
+  for(const s of this.sites)if(s.owner!=='neutral'&&!adverse('stasis',s)){
+   if(inZone('storm',s)){this.zoneEvents.storm++;continue}
+   const old=s.units,boost=(friendly('chronosurge',s)?1.6:1)*(this.fields.some(z=>z.kind==='heliostat'&&z.owner===s.owner&&z.site===s.id)?1.8:1);
+   if(s.units<100)s.units=Math.min(100,s.units+production(s)*STEP*boost);if(s.owner==='blue')this.generated+=s.units-old
+  }
+  for(const id of Object.keys(this.rivals))if(this.tick>=this.nextAI[id]){this.nextAI[id]+=Math.max(1,Math.round(this.rivals[id].ai[1]/STEP));this.ai(id);if(this.result)return}
+  for(const f of this.fleets){
+   if(f.units<=0)continue;
+   if(!f.moving){if(inZone('mucus',f)&&f.units<f.initialUnits*1.5){const n=Math.min(f.initialUnits*1.5-f.units,.18*STEP);f.units+=n;if(f.owner==='blue')this.generated+=n;this.zoneEvents.mucus++}continue}
+   if(adverse('stasis',f)){if(f.owner!=='blue')this.frozen++;continue}
+   const target=this.destination(f);let z=vec(f,target),speed=.105*STEP;
+   const well=adverse('gravity',f);if(well){const g=vec(f,well);f.x+=g.x*Math.min(g.d,.065*STEP);f.y+=g.y*Math.min(g.d,.065*STEP);if(f.owner!=='blue')this.displaced++;speed*=.7}else if(friendly('gravity',f)&&this.hasUpgrade('gravity-sling',f.owner))speed*=1.7;
+   const orbit=adverse('orbital',f);if(orbit){const g=vec(orbit,f);f.x+=-g.y*.07*STEP;f.y+=g.x*.07*STEP;speed*=.65}
+   const singular=adverse('singularity',f);if(singular){const g=vec(f,singular);f.x+=g.x*Math.min(g.d,.10*STEP);f.y+=g.y*Math.min(g.d,.10*STEP);speed*=g.d<.045?.04:.32}
+   if(friendly('chronosurge',f))speed*=1.55;
+   const veil=friendly('veil',f);if(veil&&this.hasUpgrade('veil-swarm',f.owner))f.phaseUntil=Math.max(f.phaseUntil,this.tick+40);
+   if(friendly('surge',f))speed*=1.8;
+   const wall=adverse('tidewall',f);if(wall){const g=vec(wall,f);f.x+=g.x*.055*STEP;f.y+=g.y*.055*STEP;speed*=.55}
+   const under=adverse('undertow',f);if(under)speed*=-.65;
+   const fold=friendly('rift',f);if(fold&&f.riftCast!==fold.id){const ratio=this.hasUpgrade('rift-group',f.owner)?.64:.44;f.x+=(target.x-f.x)*ratio;f.y+=(target.y-f.y)*ratio;f.riftCast=fold.id}
+   const current=inZone('current',f);if(current){f.x+=current.dx*.04*STEP;f.y+=current.dy*.04*STEP;this.zoneEvents.current++}
+   if(inZone('thorn',f)){speed*=.65;const loss=Math.min(f.units,.12*STEP);f.units-=loss;this.lost(f.owner,loss);this.zoneEvents.thorn++}
+   if(inZone('hive',f)&&this.fleets.some(q=>q!==f&&q.owner===f.owner&&q.moving&&q.units>0&&dist(q,f)<.12)){speed*=1.35;this.zoneEvents.hive++}
+   const storm=inZone('storm',f);if(storm){const g=vec(storm,f);f.x-=g.y*.042*STEP;f.y+=g.x*.042*STEP;speed*=.72;this.zoneEvents.storm++}
+   const migrating=inZone('migration',f);if(migrating){speed*=1.35;this.zoneEvents.migration++}
+   const portal=inZone('rift',f);if(portal&&!f.riftUsed&&!f.riftContact&&dist(portal,target)>=portal.r){const other=zones.find(q=>q.id===portal.pair);if(other){f.x=other.x;f.y=other.y;f.riftContact=other.id;f.riftUsed=true;this.zoneEvents.rift++}}else if(!portal)f.riftContact=null;
+   f.x=clamp(f.x,0,1);f.y=clamp(f.y,0,1);
+   z=vec(f,target);if(f.units<=0)continue;
+   if(speed>0&&z.d<=speed+.007){f.x=target.x;f.y=target.y;this.arrive(f)}else{f.x=clamp(f.x+z.x*speed,0,1);f.y=clamp(f.y+z.y*speed,0,1)}
+  }
+  for(let i=0;i<this.fleets.length;i++)for(let j=i+1;j<this.fleets.length;j++){const a=this.fleets[i],b=this.fleets[j];if(a.owner===b.owner||a.units<=0||b.units<=0||dist(a,b)>.025||this.phaseProtected(a)||this.phaseProtected(b))continue;const n=Math.min(a.units,b.units,1.4);a.units-=n;b.units-=n;this.lost(a.owner,n);this.lost(b.owner,n);this.events.push({type:'clash',owner:a.owner,pos:{x:(a.x+b.x)/2,y:(a.y+b.y)/2}})}
+  this.fleets=this.fleets.filter(f=>f.units>0);this.resolveOutcome()
+ }
+ resolveOutcome(){const alive=this.factions.filter(owner=>this.sites.some(s=>s.owner===owner)||this.fleets.some(f=>f.owner===owner&&f.units>0));if(alive.length===0)this.result='draw';else if(alive.length===1)this.result=alive[0];else if(!alive.includes('blue'))this.result='defeat'}
+ step(dt){if(this.result||!Number.isFinite(dt)||dt<=0)return;this.acc+=Math.min(dt,.30);while(this.acc>=STEP&&!this.result){this.acc-=STEP;this.advance()}}
+ report(){const r={winner:this.result,time:this.time,orders:this.orders,captures:this.captures,casts:{...this.casts},retention:Math.max(0,Math.min(1,this.total('blue')/Math.max(1,this.startBlue+this.generated))),lost:this.blueLost,displaced:this.displaced,frozen:this.frozen,upgrades:{...this.upgrades},upgradeSpent:{...this.upgradeSpent},rivalCasts:Object.fromEntries(this.factions.filter(x=>x!=='blue').map(x=>[x,{...this.ownerCasts[x]}])),zoneEvents:{...this.zoneEvents},factions:[...this.factions]};const l=getLevel(this.level);return {...r,stars:grade(r,l),grading:{version:1,par:l.par,retention:l.retention}}}
+ inspect(){return{level:this.level,time:this.time,tick:this.tick,cooldown:this.cooldown,cooldowns:Object.fromEntries(POWERS.map(p=>[p,this.cooldowns[p]*STEP])),orders:this.orders,captures:this.captures,blinks:this.blinks,casts:{...this.casts},result:this.result,blue:this.total('blue'),orange:this.total('orange'),violet:this.total('violet'),owners:Object.fromEntries(this.factions.map(o=>[o,this.total(o)])),report:this.result?this.report():null,fields:this.fields.map(f=>({...f})),zones:this.zoneViews(),displaced:this.displaced,frozen:this.frozen,upgrades:{...this.upgrades},upgradeSpent:{...this.upgradeSpent},zoneEvents:{...this.zoneEvents},loadout:[...this.loadout],rivalCasts:Object.fromEntries(this.factions.filter(x=>x!=='blue').map(x=>[x,{...this.ownerCasts[x]}]))}}
+ snapshot(){return{version:2,level:this.level,levelPin:this.levelPin,skills:[...this.skills],loadout:[...this.loadout],sites:this.sites.map(s=>({...s})),fleets:this.fleets.map(f=>({...f,target:{...f.target}})),tick:this.tick,acc:this.acc,cooldowns:{...this.cooldowns},ownerCooldowns:deep(this.ownerCooldowns),casts:{...this.casts},ownerCasts:deep(this.ownerCasts),fields:this.fields.map(f=>({...f})),nextAI:{...this.nextAI},seq:this.seq,fieldSeq:this.fieldSeq,orders:this.orders,captures:this.captures,generated:this.generated,blueLost:this.blueLost,displaced:this.displaced,frozen:this.frozen,upgrades:{...this.upgrades},upgradeSpent:{...this.upgradeSpent},zoneEvents:{...this.zoneEvents},result:this.result,startBlue:this.startBlue}}
+ static restore(o){
+  if(!o||o.version!==2||!getLevel(o.level)||!validSkills(o.skills))throw Error('Invalid battle snapshot');const b=new Battle(o.level,o.skills,o.loadout),sameKeys=(o,keys)=>o&&Object.keys(o).sort().join('|')===[...keys].sort().join('|'),ints=(obj,keys,max=1e7)=>sameKeys(obj,keys)&&keys.every(k=>integer(obj[k],0,max));
+  if(o.levelPin!==b.levelPin||!Array.isArray(o.sites)||o.sites.length!==b.sites.length||!Array.isArray(o.fleets)||o.fleets.length>4000||!['tick','seq','fieldSeq','orders','captures','displaced','frozen'].every(k=>integer(o[k]))||!finite(o.acc,0,.30)||!finite(o.generated,0,1e7)||!finite(o.blueLost,0,1e7)||o.startBlue!==b.startBlue||!OUTCOMES.includes(o.result))throw Error('Invalid battle state');
+  for(let i=0;i<b.sites.length;i++){const s=o.sites[i],base=b.sites[i];if(s.id!==base.id||s.x!==base.x||s.y!==base.y||s.rate!==base.rate||s.cap!==base.cap||!integer(s.development,1,s.cap)||![...b.factions,'neutral'].includes(s.owner)||!finite(s.units,0,1e6)||s.owner==='neutral'&&s.development!==base.development)throw Error('Invalid world');Object.assign(base,{units:s.units,owner:s.owner,development:s.development})}
+  const fs=new Set;for(const f of o.fleets){if(!integer(f.id,1,o.seq)||fs.has(f.id)||!b.factions.includes(f.owner)||!finite(f.units,Number.MIN_VALUE,1e6)||!finite(f.x,0,1)||!finite(f.y,0,1)||!finite(f.initialUnits,Number.MIN_VALUE,1e6)||typeof f.moving!=='boolean'||!b.valid(f.target)||!integer(f.phaseUntil)||!integer(f.riftCast,0,o.fieldSeq)||typeof f.riftUsed!=='boolean'||!(f.riftContact===null||b.zones.some(z=>z.kind==='rift'&&z.id===f.riftContact)))throw Error('Invalid fleet');fs.add(f.id)}
+  if(!sameKeys(o.ownerCooldowns,b.factions)||!sameKeys(o.ownerCasts,b.factions)||!b.factions.every(id=>ints(o.ownerCooldowns[id],POWERS,1000)&&POWERS.every(p=>o.ownerCooldowns[id][p]<=Math.round(POWER_DEFS[p].cooldown/STEP))&&ints(o.ownerCasts[id],POWERS))||JSON.stringify(o.cooldowns)!==JSON.stringify(o.ownerCooldowns.blue)||JSON.stringify(o.casts)!==JSON.stringify(o.ownerCasts.blue)||!ints(o.nextAI,Object.keys(b.rivals))||!ints(o.upgrades,b.factions)||!ints(o.upgradeSpent,b.factions)||!ints(o.zoneEvents,ZONES))throw Error('Invalid battle counters');
+  if(!Array.isArray(o.fields)||o.fields.length>100)throw Error('Invalid fields');const ids=new Set;
+  for(const f of o.fields){const d=POWER_DEFS[f.kind],siteField=['corona','heliostat'].includes(f.kind),fieldSite=siteField?b.site(f.site):null,extra=f.kind==='singularity'&&b.hasUpgrade('gravity-deep',f.owner)?2:0;if(!d||!d.duration||!integer(f.id,1,o.fieldSeq)||ids.has(f.id)||f.kind!==f.power||!b.hasPower(f.kind,f.owner)||!finite(f.x,0,1)||!finite(f.y,0,1)||f.r!==(siteField?.055:d.radius)||!integer(f.until,o.tick+1,o.tick+Math.round((d.duration+extra)/STEP))||f.color!==d.color||siteField&&(!fieldSite||fieldSite.owner!==f.owner||fieldSite.x!==f.x||fieldSite.y!==f.y)||!siteField&&f.site!==undefined||f.kind==='corona'&&!finite(f.shield,0,b.hasUpgrade('corona-reflect',f.owner)?24:15))throw Error('Invalid field');ids.add(f.id)}
+  const alive=b.factions.filter(owner=>b.sites.some(s=>s.owner===owner)||o.fleets.some(f=>f.owner===owner));const outcome=alive.length===0?'draw':alive.length===1?alive[0]:!alive.includes('blue')?'defeat':null;if(outcome!==o.result)throw Error('Invalid terminal outcome');
+  for(const k of ['tick','acc','seq','fieldSeq','orders','captures','generated','blueLost','displaced','frozen','result'])b[k]=o[k];b.ownerCooldowns=deep(o.ownerCooldowns);b.cooldowns=b.ownerCooldowns.blue;b.ownerCasts=deep(o.ownerCasts);b.casts=b.ownerCasts.blue;b.nextAI={...o.nextAI};b.upgrades={...o.upgrades};b.upgradeSpent={...o.upgradeSpent};b.zoneEvents={...o.zoneEvents};b.fields=o.fields.map(f=>({...f}));b.fleets=o.fleets.map(f=>({...f,target:{...f.target}}));return b
+ }
+}
+
