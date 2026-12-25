@@ -25,4 +25,4 @@ export const MASTERY={stars:25,clears:10};
 export function grade(report,level){if(!report||report.winner!=='blue')return 0;return report.time<=level.par&&report.retention>=level.retention?3:report.time<=level.par*1.8?2:1}
 
 
-export const RELEASED=8;
+export const RELEASED=10;
