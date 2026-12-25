@@ -45,7 +45,13 @@ export function createArtRenderer(ctx){
   g.drawImage(img,0,0,384,384);g.filter='none';
   // Owner dominance: preserve material highlights, but remove conflicting interior
   // hues from generated faction variants. The legacy solar tint is unchanged.
-  if(d.id!=='original'&&(owner==='orange'||owner==='violet')){
+  if(d.id==='reef'){
+   // Keep the reef's broad organic material contrast beneath the faction rim.
+   // Dark channels and bright pearl/coral ridges remain visually separate.
+   const im=g.getImageData(0,0,384,384),px=im.data,lo=owner==='orange'?[17,18,36]:owner==='violet'?[18,16,40]:owner==='neutral'?[18,25,39]:[4,28,43],mid=owner==='orange'?[192,80,40]:owner==='violet'?[133,74,170]:owner==='neutral'?[112,134,145]:[22,147,176],hi=owner==='orange'?[255,207,146]:owner==='violet'?[250,196,249]:owner==='neutral'?[210,225,227]:[204,247,255];
+   for(let i=0;i<px.length;i+=4){if(!px[i+3])continue;let v=(Math.max(px[i],px[i+1],px[i+2])*.55+(px[i]+px[i+1]+px[i+2])/3*.45)/255;v=Math.pow(clamp((v-.06)/.89,0,1),.96);const k=v<.56?v/.56:(v-.56)/.44,a=v<.56?lo:mid,z=v<.56?mid:hi;for(let j=0;j<3;j++)px[i+j]=Math.round((a[j]+(z[j]-a[j])*k)*.8+px[i+j]*.2)}
+   g.putImageData(im,0,0);
+  }else if(d.id!=='original'&&(owner==='orange'||owner==='violet')){
    const im=g.getImageData(0,0,384,384),px=im.data,lo=owner==='orange'?[37,9,4]:[28,8,42],mid=owner==='orange'?[235,102,21]:[209,57,179],hi=owner==='orange'?[255,244,170]:[255,224,255];
    for(let i=0;i<px.length;i+=4){if(!px[i+3])continue;const v=(Math.max(px[i],px[i+1],px[i+2])*.55+(px[i]+px[i+1]+px[i+2])/3*.45)/255,k=v<.62?v/.62:(v-.62)/.38,a=v<.62?lo:mid,z=v<.62?mid:hi;for(let j=0;j<3;j++)px[i+j]=Math.round((a[j]+(z[j]-a[j])*k)*.84+px[i+j]*.16)}
    g.putImageData(im,0,0);

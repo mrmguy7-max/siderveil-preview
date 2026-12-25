@@ -4,10 +4,10 @@ const defs=[
 def('blink','Blink','Blink','fleet','friendly',22,'#9ad6ff','Jump one selected traveling fleet 88% toward its destination.'),
 def('recall','Blink','Recall','fleet','friendly',26,'#b7caff','Return a selected fleet instantly to its nearest friendly world and merge its surviving units.'),
 def('rift','Blink','Foldspace Rift','point','any',34,'#d4a6ff','A rift jumps friendly traveling fleets entering its radius toward their existing destinations.',.19,5),
-def('gravity','Gravity','Gravity Well','point','any',26,'#b469ff','Pull nearby rival fleets away from their routes and slow them.',.20,5),
+def('gravity','Gravity','Gravity Well','point','any',26,'#b469ff','Pull rival fleets into the well. When it ends, affected survivors stop adrift and need a new destination.',.20,5),
 def('orbital','Gravity','Orbital Lens','point','any',28,'#bd99ff','Curve rival fleets tangentially around an orbital lens, creating an opening.',.20,5),
 def('singularity','Gravity','Singularity','point','any',42,'#d994ff','A dense singularity pulls rivals toward its center and briefly stalls nearby movement.',.24,5),
-def('stasis','Stasis','Time Fold','point','any',30,'#9de6ff','Freeze nearby rival fleets and their production.',.17,4),
+def('stasis','Stasis','Time Fold','point','any',30,'#9de6ff','Freeze rival fleets and production within the fold. When free, fleets resume their original course.',.17,4),
 def('chronosurge','Stasis','Chrono Surge','point','any',36,'#a8f7de','Accelerate friendly production and traveling fleets locally for a short window.',.20,6),
 def('flare','Sunflare','Solar Flare','point','any',24,'#ffcf8c','A burst removes a limited number of rival fleet units in the chosen area.',.18),
 def('corona','Sunflare','Corona','site','friendly',30,'#ffe2a2','Shield a friendly world with a finite shield that absorbs incoming rival units.',0,8),
@@ -18,7 +18,7 @@ def('veil','Eclipse','Veil','point','any',29,'#a6b8e7','Friendly fleets in this 
 def('shadow','Eclipse','Shadowstep','fleet','friendly',27,'#b8a8f1','A selected fleet phases through hostile fleets for five seconds without losing momentum.'),
 def('mass-eject','Eclipse','Mass Eject','site','rival',40,'#c6a2ff','Dislodge a portion of a rival world garrison into a parked fleet of its own owner. You must still capture the world.'),
 def('surge','Tidal','Surge','point','any',26,'#75e8f0','Accelerate friendly traveling fleets in a current of energy.',.20,5),
-def('tidewall','Tidal','Tidewall','point','any',31,'#94e5ff','A short-lived wave pushes rival fleets away from its center and slows their progress.',.20,5),
+def('tidewall','Tidal','Riptide','point','any',31,'#94e5ff','Sweeps each rival fleet onto a different world once. Placement sends them outward toward an ally, neutral world or opponent.',.20,5),
 def('undertow','Tidal','Undertow','point','any',37,'#7fc5f3','Reverse nearby rival fleet momentum for a brief tactical opening.',.21,4)
 ];
 export const POWER_DEFS=Object.freeze(Object.fromEntries(defs.map(p=>[p.id,p])));
@@ -28,7 +28,7 @@ export const SKILLS=Object.freeze([
 active('gravity',1,1),
 upgrade('blink-group','Blink','Formation Jump','blink',2,2,null,'Jump every selected traveling fleet together rather than one.'),
 active('stasis',2,3),
-upgrade('gravity-sling','Gravity','Slingshot','gravity',2,4,'gravity','Friendly fleets traveling through a Gravity Well accelerate while rivals are displaced.'),
+upgrade('gravity-sling','Gravity','Slingshot','gravity',2,4,'gravity','Friendly fleets accelerate through your Gravity Well while affected rivals stop adrift when it ends.'),
 upgrade('stasis-safe','Stasis','Safe Passage','stasis',2,5,'stasis','Friendly fleets inside Time Fold pass through rival fleets without mid-flight clashes.'),
 active('recall',2,8),active('flare',3,10),active('surge',3,12),active('veil',3,15),active('orbital',3,18),active('corona',3,20),active('harvest',3,23),active('shadow',3,25),active('tidewall',3,28),active('heliostat',3,30),active('chronosurge',4,33),active('arc',4,36),active('mass-eject',4,42),active('undertow',4,47),active('singularity',5,54),active('rift',5,61),
 upgrade('recall-group','Blink','Homeward Constellation','recall',3,26,'recall','Recall all selected traveling or parked fleets instead of only one.'),
