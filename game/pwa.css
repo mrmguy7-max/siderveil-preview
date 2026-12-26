@@ -1,0 +1,15 @@
+.pwa-row{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;width:100%}
+.pwa-row #mode-link{min-height:44px}
+#install-app{display:inline-flex;align-items:center;justify-content:center;gap:7px;padding:8px 15px;border:1px solid #9ae8ff;background:linear-gradient(135deg,#17385cd9,#0d1b3eea);border-radius:999px;min-height:44px;color:#e9fbff;font-size:13px;font-weight:700;box-shadow:0 0 12px #79cfff32;white-space:nowrap}
+#install-app svg{width:17px;height:17px;flex-shrink:0}
+#offline-status{font-size:11px;line-height:1.3;min-height:15px;color:#d5e5fa;text-shadow:0 1px 5px #000;width:min(100%,430px);margin-top:-7px}
+#offline-status[data-ready=true]{color:#b9ffdf}
+#install-dialog{border:1px solid #9fb8de;border-radius:18px;background:#101f43;color:#f3f8ff;padding:20px;width:min(calc(100vw - 30px),410px);max-height:calc(100dvh - 30px);overflow:auto;box-shadow:0 10px 45px #000b}
+#install-dialog::backdrop{background:#020719c9}
+#install-dialog h2{font:400 25px Georgia,serif;color:#fff3d0;margin-bottom:12px}
+#install-dialog p{font-size:14px;line-height:1.5;margin:8px 0}
+#install-dialog button{margin-top:12px;width:100%}
+@media(max-height:430px) and (orientation:landscape){.pwa-row{gap:5px}.pwa-row #mode-link{font-size:11px}#install-app{font-size:12px;padding:4px 12px}#offline-status{margin-top:0;font-size:10px}}
+@media(max-width:350px){.pwa-row{gap:2px}.pwa-row #mode-link{font-size:11px;padding:0 4px}#install-app{padding:5px 9px;font-size:12px}}
+/* Keep installation and offline status visible without reducing 44px controls on short landscape. */
+@media(max-height:350px) and (orientation:landscape){#home-view .sigil{width:28px}#home-view .home-center{padding-block:1px}}

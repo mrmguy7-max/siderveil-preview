@@ -1,5 +1,5 @@
-import {getLevel} from './levels.mjs';
-import {POWER_DEFS,SKILLS,allPowerIds,validSkills,normalizeLoadout,grade} from './powers.mjs';
+import {getLevel,getLegacyLevel} from './levels.mjs';
+import {POWER_DEFS,SKILLS,allPowerIds,validSkills,normalizeLoadout,grade,combatRetention} from './powers.mjs';
 export const STEP=.05;
 export const FACTIONS=Object.freeze(['blue','orange','violet']);
 const OWNERS=[...FACTIONS,'neutral'],POWERS=allPowerIds,OUTCOMES=[null,...FACTIONS,'defeat','draw'],LEGACY_ZONES=['current','thorn','hive','mucus','prism','storm','migration','rift'],ZONES=[...LEGACY_ZONES,'mycelium'];
@@ -16,9 +16,9 @@ function normalizeRival(l,id){const authored=l.rivals?.[id]??{},ai=authored.ai??
  if(!validAI(ai)||!validSkills(skills)||!Array.isArray(powers)||powers.length>3||new Set(powers).size!==powers.length||powers.some(p=>!own(POWER_DEFS,p)))throw Error('Invalid authored rival');
  return{ai:[...ai],skills:[...skills],powers:[...powers]}}
 export class Battle {
- constructor(level=1,skills=[],loadout=null){
-  const l=getLevel(level);if(!l||!validSkills(skills)||!Array.isArray(l.sites)||l.sites.length<2||l.sites.length>64)throw Error('Unknown operation or invalid skills/sites');
-  this.level=l.id;this.skills=Object.freeze([...skills].sort());this.loadout=Object.freeze(normalizeLoadout(loadout,this.skills));
+ constructor(level=1,skills=[],loadout=null,layout='current'){
+  const l=layout==='legacy'?getLegacyLevel(level):layout==='current'?getLevel(level):null;if(!l||!validSkills(skills)||!Array.isArray(l.sites)||l.sites.length<2||l.sites.length>64)throw Error('Unknown operation or invalid skills/sites');
+  this.level=l.id;this.authored=l;this.skills=Object.freeze([...skills].sort());this.loadout=Object.freeze(normalizeLoadout(loadout,this.skills));
   this.sites=l.sites.map(normalizeSite);if(new Set(this.sites.map(s=>s.id)).size!==this.sites.length||!this.sites.some(s=>s.owner==='blue'))throw Error('Invalid authored factions');
   this.factions=FACTIONS.filter(id=>this.sites.some(s=>s.owner===id));if(this.factions.length<2)throw Error('No rival');
   this.zones=(l.zones??[]).map(normalizeZone);if(this.zones.length>24||new Set(this.zones.map(z=>z.id)).size!==this.zones.length)throw Error('Duplicate/too many zones');
@@ -34,11 +34,12 @@ export class Battle {
  get time(){return this.tick*STEP} get cooldown(){return this.cooldowns.blink*STEP} get blinks(){return this.casts.blink}
  site(id){return this.sites.find(s=>s.id===id)} destination(f){return f.target.site?this.site(f.target.site):f.target}
  valid(d){return !!(d&&(d.site?typeof d.site==='string'&&!!this.site(d.site):finite(d.x,0,1)&&finite(d.y,0,1)))}
+ alive(owner){return this.sites.some(s=>s.owner===owner)||this.fleets.some(f=>f.owner===owner&&f.units>0)}
  total(owner){return this.sites.filter(s=>s.owner===owner).reduce((n,s)=>n+s.units,0)+this.fleets.filter(f=>f.owner===owner).reduce((n,f)=>n+Math.max(0,f.units),0)}
  availablePowers(owner='blue'){return [...(owner==='blue'?this.loadout:this.rivals[owner]?.powers??[])]}
  hasPower(p,owner='blue'){return this.availablePowers(owner).includes(p)}
  hasUpgrade(p,owner='blue'){return (owner==='blue'?this.skills:this.rivals[owner]?.skills??[]).includes(p)}
- upgrade(id,owner='blue'){const s=this.site(id),debit=s&&cost(s.development);if(this.result||!this.factions.includes(owner)||!s||s.owner!==owner||s.development>=s.cap||!debit||s.units<debit)return false;s.units-=debit;s.development++;this.upgrades[owner]++;this.upgradeSpent[owner]+=debit;this.events.push({type:'upgrade',owner,pos:{x:s.x,y:s.y},site:id,amount:debit,level:s.development});return true}
+ upgrade(id,owner='blue'){const s=this.site(id),debit=s&&cost(s.development);if(this.result||!this.factions.includes(owner)||!s||s.owner!==owner||s.development>=s.cap||!debit||s.units<debit)return false;s.units-=debit;s.development++;this.upgrades[owner]++;this.upgradeSpent[owner]+=debit;this.events.push({type:'upgrade',owner,pos:{x:s.x,y:s.y},site:id,amount:debit,level:s.development});this.observeTrial?.('upgrade',owner,{site:id,level:s.development});return true}
  spawn(owner,units,x,y,target,moving=true){const f={id:++this.seq,owner,units,x,y,target:{...target},moving,initialUnits:units,phaseUntil:0,riftContact:null,riftUsed:false,riftCast:0};this.fleets.push(f);return f}
  send(ids,d,pct=75,owner='blue'){if(this.result||!this.valid(d)||!Array.isArray(ids)||![25,50,75,100].includes(pct)||!this.factions.includes(owner))return false;let n=0;for(const id of new Set(ids)){const s=this.site(id);if(!s||s.owner!==owner||d.site===id)continue;const units=Math.floor(s.units*pct/100);if(units<1)continue;s.units-=units;this.spawn(owner,units,s.x,s.y,d,true);n++}if(owner==='blue'&&n)this.orders++;return n>0}
  redirect(id,d,owner='blue'){if(this.result||!this.valid(d))return false;const f=this.fleets.find(f=>f.id===id&&f.owner===owner);if(!f)return false;f.target={...d};f.moving=true;f.riftUsed=false;f.riftContact=null;delete f.gravityParked;if(owner==='blue')this.orders++;return true}
@@ -54,7 +55,7 @@ export class Battle {
  nearestWorld(pos,owner){return this.sites.filter(s=>s.owner===owner).sort((a,b)=>dist(a,pos)-dist(b,pos)||a.id.localeCompare(b.id))[0]}
  fleetTarget(target,owner){let ids=Array.isArray(target)?target:integer(target,1)?[target]:Array.isArray(target?.fleetIds)?target.fleetIds:integer(target?.fleetId,1)?[target.fleetId]:[];return this.fleets.filter(f=>f.owner===owner&&ids.includes(f.id)&&f.units>0)}
  cast(power,target,owner='blue'){
-  const def=POWER_DEFS[power];if(this.result||!def||!this.hasPower(power,owner)||this.ownerCooldowns[owner][power])return false;
+  const def=POWER_DEFS[power];if(this.result||!def||!this.hasPower(power,owner)||!this.alive(owner)||this.ownerCooldowns[owner][power])return false;
   let selected=[],site=null,pos=null,from=null,to=null,affected=0;
   if(def.target==='fleet'){selected=this.fleetTarget(target,owner);if(power==='blink')selected=selected.filter(f=>f.moving);if(!selected.length)return false;pos={x:selected[0].x,y:selected[0].y}}
   else if(def.target==='point'){if(!finite(target?.x,0,1)||!finite(target?.y,0,1))return false;pos={x:target.x,y:target.y}}
@@ -97,22 +98,25 @@ export class Battle {
   const actual=amounts.reduce((n,v)=>n+v,0);if(actual<=0)return false;
   for(let i=0;i<receivers.length;i++)receivers[i].units+=amounts[i];
   if(captured.owner==='blue')this.generated+=actual;
-  q.remaining--;q.readyTick=this.tick+Math.round(8/STEP);this.zoneEvents.mycelium++;
+  q.remaining--;q.readyTick=this.tick+Math.round(8/STEP);this.zoneEvents.mycelium++;this.observeTrial?.('spore',captured.owner,{zone:z.id,amount:actual});
   this.events.push({type:'spore',kind:'mycelium',owner:captured.owner,from:captured.id,targets:receivers.map(s=>s.id),receivers:receivers.map((s,i)=>({site:s.id,x:s.x,y:s.y,amount:amounts[i]})),pos:{x:captured.x,y:captured.y},zone:z.id,amount:actual,remaining:q.remaining,cooldownUntil:q.readyTick});return true;
  }
- arrive(f){
-  const s=this.site(f.target.site);if(!s){f.moving=false;return}
+ arrive(f,from=null){
+  const s=this.site(f.target.site);if(!s){f.moving=false;this.observeTrial?.('stage',f.owner,{fleet:f.id});return}
+  // Transient renderer telemetry; neither the battle snapshot nor combat math changes.
+  const defender=s.owner,before=s.units,incoming=f.units;let damage=0;
   if(s.owner===f.owner)s.units+=f.units;
   else{
    const shelter=this.fields.find(z=>z.kind==='corona'&&z.owner===s.owner&&z.site===s.id&&z.shield>0);
    if(shelter){const n=Math.min(f.units,shelter.shield);shelter.shield-=n;f.units-=n;this.lost(f.owner,n)}
-   if(f.units>0&&this.zoneViews().some(z=>z.kind==='prism'&&dist(z,s)<z.r)){const n=Math.min(4,f.units*.15);f.units-=n;this.lost(f.owner,n);this.zoneEvents.prism++}
-   const loss=Math.min(s.units,f.units);this.lost(f.owner,loss);this.lost(s.owner,loss);
-   if(f.units>s.units){const oldOwner=s.owner,oldDevelopment=s.development;s.owner=f.owner;s.units=f.units-s.units;s.development=1;this.fields=this.fields.filter(a=>a.site!==s.id||a.owner===f.owner);if(f.owner==='blue')this.captures++;this.events.push({type:'capture',owner:f.owner,oldOwner,site:s.id,oldDevelopment,development:1,pos:{x:s.x,y:s.y}});this.myceliumEcho(s)}else s.units-=f.units;
+   if(f.units>0&&this.zoneViews().some(z=>z.kind==='prism'&&dist(z,s)<z.r)){const n=Math.min(4,f.units*.15);f.units-=n;this.lost(f.owner,n);this.zoneEvents.prism++;this.observeTrial?.('prism',f.owner,{fleet:f.id,site:s.id,amount:n})}
+   const loss=Math.min(s.units,f.units);damage=loss;this.lost(f.owner,loss);this.lost(s.owner,loss);
+   if(f.units>s.units){const oldOwner=s.owner,oldDevelopment=s.development;s.owner=f.owner;s.units=f.units-s.units;s.development=1;this.fields=this.fields.filter(a=>a.site!==s.id||a.owner===f.owner);if(f.owner==='blue')this.captures++;this.events.push({type:'capture',owner:f.owner,oldOwner,site:s.id,oldDevelopment,development:1,pos:{x:s.x,y:s.y}});this.observeTrial?.('capture',f.owner,{fleet:f.id,site:s.id,oldOwner,calm:!this.zoneViews().some(z=>z.kind==='storm'&&z.active&&dist(z,s)<z.r)});this.myceliumEcho(s)}else s.units-=f.units;
   }
-  this.events.push({type:'arrival',owner:f.owner,pos:{x:s.x,y:s.y}});f.units=0
+  this.events.push({type:'arrival',owner:f.owner,defender,site:s.id,fleet:f.id,from,pos:{x:s.x,y:s.y},before,after:s.units,damage,incoming,reinforcement:defender===f.owner?incoming:0,shielded:incoming-f.units,captured:defender!==s.owner});f.units=0
  }
  aiPower(owner){
+  if(!this.alive(owner))return false;
   const rival=this.rivals[owner],allied=this.fleets.filter(f=>f.owner===owner&&f.units>0),enemy=this.fleets.filter(f=>f.owner!==owner&&f.units>0),worlds=this.sites.filter(s=>s.owner===owner),observed=f=>this.observedUnits(f,owner),
         threatened=worlds.map(s=>({s,threat:enemy.filter(f=>f.moving&&f.target.site===s.id).reduce((n,f)=>n+observed(f),0)})).sort((a,b)=>b.threat-a.threat)[0];
   const targetFor=p=>{const def=POWER_DEFS[p];let target=null;
@@ -142,7 +146,7 @@ export class Battle {
   return !!target&&this.redirect(f.id,{site:target.id},owner)
  }
  ai(owner='orange'){
-  const r=this.rivals[owner];if(!r)return;this.aiParked(owner);const own=this.sites.filter(s=>s.owner===owner&&s.units>=9),targets=this.sites.filter(s=>s.owner!==owner);if(!own.length||!targets.length){this.aiPower(owner);return}
+  const r=this.rivals[owner];if(!r||!this.alive(owner))return;this.aiParked(owner);const own=this.sites.filter(s=>s.owner===owner&&s.units>=9),targets=this.sites.filter(s=>s.owner!==owner);if(!own.length||!targets.length){this.aiPower(owner);return}
   // Fair, current-state threat-aware purchases; the same debit/cap operation as player.
   const invest=own.filter(s=>s.development<s.cap&&s.units>=cost(s.development)+14&&this.fleets.filter(f=>f.owner!==owner&&f.target.site===s.id ).reduce((n,f)=>n+this.observedUnits(f,owner),0)<s.units-cost(s.development)-8).sort((a,b)=>production(b)-production(a))[0];
   if(invest&&this.upgrades[owner]*3+1<this.tick/80&&this.upgrade(invest.id,owner))return;
@@ -186,7 +190,7 @@ export class Battle {
   for(const f of this.fleets){
    if(f.units<=0)continue;
    const veil=friendly('veil',f);if(veil&&this.hasUpgrade('veil-swarm',f.owner)){if(veil.conceal===true)f.concealedUntil=Math.max(f.concealedUntil??0,this.tick+40);else f.phaseUntil=Math.max(f.phaseUntil,this.tick+40)}
-   if(!f.moving){if(inZone('mucus',f)&&f.units<f.initialUnits*1.5){const n=Math.min(f.initialUnits*1.5-f.units,.18*STEP);f.units+=n;if(f.owner==='blue')this.generated+=n;this.zoneEvents.mucus++}continue}
+   if(!f.moving){if(inZone('mucus',f)&&f.units<f.initialUnits*1.5){const n=Math.min(f.initialUnits*1.5-f.units,.18*STEP);f.units+=n;if(f.owner==='blue')this.generated+=n;this.zoneEvents.mucus++;this.observeTrial?.('mucus',f.owner,{fleet:f.id,amount:n})}continue}
    const freeze=adverse('stasis',f);if(freeze){this.markAffected(freeze,f.id);if(f.owner!=='blue')this.frozen++;continue}
    let target=this.destination(f);let z=vec(f,target),speed=.105*STEP;
    const well=adverse('gravity',f);if(well){this.markAffected(well,f.id);const g=vec(f,well);f.x+=g.x*Math.min(g.d,.065*STEP);f.y+=g.y*Math.min(g.d,.065*STEP);if(f.owner!=='blue')this.displaced++;speed*=.7}else if(friendly('gravity',f)&&this.hasUpgrade('gravity-sling',f.owner))speed*=1.7;
@@ -197,26 +201,28 @@ export class Battle {
    const wall=this.fields.find(a=>a.kind==='tidewall'&&a.owner!==f.owner&&dist(a,f)<a.r&&!(a.affected??[]).includes(f.id));if(wall){this.markAffected(wall,f.id);const next=this.riptideTarget(f,wall);if(next){const pos={x:f.x,y:f.y},oldTarget={...f.target};f.target={site:next.id};f.riftUsed=false;f.riftContact=null;target=next;this.events.push({type:'power',power:'tidewall',kind:'riptide-redirect',owner:wall.owner,affectedOwner:f.owner,fleet:f.id,oldTarget,newTarget:{...f.target},from:pos,to:{x:next.x,y:next.y},pos})}}
    const under=adverse('undertow',f);if(under)speed*=-.65;
    const fold=friendly('rift',f);if(fold&&f.riftCast!==fold.id){const ratio=this.hasUpgrade('rift-group',f.owner)?.64:.44;f.x+=(target.x-f.x)*ratio;f.y+=(target.y-f.y)*ratio;f.riftCast=fold.id}
-   const current=inZone('current',f);if(current){f.x+=current.dx*.04*STEP;f.y+=current.dy*.04*STEP;this.zoneEvents.current++}
-   if(inZone('thorn',f)){speed*=.65;const loss=Math.min(f.units,.12*STEP);f.units-=loss;this.lost(f.owner,loss);this.zoneEvents.thorn++}
-   if(inZone('hive',f)&&this.fleets.some(q=>q!==f&&q.owner===f.owner&&q.moving&&q.units>0&&dist(q,f)<.12)){speed*=1.35;this.zoneEvents.hive++}
+   const current=inZone('current',f);if(current){f.x+=current.dx*.04*STEP;f.y+=current.dy*.04*STEP;this.zoneEvents.current++;this.observeTrial?.('current',f.owner,{fleet:f.id,zone:current.id,favorable:(target.x-f.x)*current.dx+(target.y-f.y)*current.dy>0})}
+   if(inZone('thorn',f)){speed*=.65;const loss=Math.min(f.units,.12*STEP);f.units-=loss;this.lost(f.owner,loss);this.zoneEvents.thorn++;this.observeTrial?.('thorn',f.owner,{fleet:f.id})}
+   if(inZone('hive',f)&&this.fleets.some(q=>q!==f&&q.owner===f.owner&&q.moving&&q.units>0&&dist(q,f)<.12)){speed*=1.35;this.zoneEvents.hive++;this.observeTrial?.('hive',f.owner,{fleet:f.id})}
    const storm=inZone('storm',f);if(storm){const g=vec(storm,f);f.x-=g.y*.042*STEP;f.y+=g.x*.042*STEP;speed*=.72;this.zoneEvents.storm++}
-   const migrating=inZone('migration',f);if(migrating){speed*=1.35;this.zoneEvents.migration++}
-   const portal=inZone('rift',f);if(portal&&!f.riftUsed&&!f.riftContact&&dist(portal,target)>=portal.r){const other=zones.find(q=>q.id===portal.pair);if(other){f.x=other.x;f.y=other.y;f.riftContact=other.id;f.riftUsed=true;this.zoneEvents.rift++}}else if(!portal)f.riftContact=null;
+   const migrating=inZone('migration',f);if(migrating){speed*=1.35;this.zoneEvents.migration++;this.observeTrial?.('migration',f.owner,{fleet:f.id})}
+   const portal=inZone('rift',f);if(portal&&!f.riftUsed&&!f.riftContact&&dist(portal,target)>=portal.r){const other=zones.find(q=>q.id===portal.pair);if(other){f.x=other.x;f.y=other.y;f.riftContact=other.id;f.riftUsed=true;this.zoneEvents.rift++;this.observeTrial?.('rift',f.owner,{fleet:f.id,pair:[portal.id,other.id].sort().join(':')})}}else if(!portal)f.riftContact=null;
    f.x=clamp(f.x,0,1);f.y=clamp(f.y,0,1);
    z=vec(f,target);if(f.units<=0)continue;
-   if(speed>0&&z.d<=speed+.007){f.x=target.x;f.y=target.y;this.arrive(f)}else{f.x=clamp(f.x+z.x*speed,0,1);f.y=clamp(f.y+z.y*speed,0,1)}
+   if(speed>0&&z.d<=speed+.007){const from={x:f.x,y:f.y};f.x=target.x;f.y=target.y;this.arrive(f,from)}else{f.x=clamp(f.x+z.x*speed,0,1);f.y=clamp(f.y+z.y*speed,0,1)}
   }
-  for(let i=0;i<this.fleets.length;i++)for(let j=i+1;j<this.fleets.length;j++){const a=this.fleets[i],b=this.fleets[j];if(a.owner===b.owner||a.units<=0||b.units<=0||dist(a,b)>.025||this.phaseProtected(a)||this.phaseProtected(b))continue;const n=Math.min(a.units,b.units,1.4);a.units-=n;b.units-=n;this.lost(a.owner,n);this.lost(b.owner,n);this.events.push({type:'clash',owner:a.owner,pos:{x:(a.x+b.x)/2,y:(a.y+b.y)/2}})}
+  for(let i=0;i<this.fleets.length;i++)for(let j=i+1;j<this.fleets.length;j++){const a=this.fleets[i],b=this.fleets[j];if(a.owner===b.owner||a.units<=0||b.units<=0||dist(a,b)>.025||this.phaseProtected(a)||this.phaseProtected(b))continue;const n=Math.min(a.units,b.units,1.4);a.units-=n;b.units-=n;this.lost(a.owner,n);this.lost(b.owner,n);this.events.push({type:'clash',owner:a.owner,opponent:b.owner,amount:n,from:{x:a.x,y:a.y},to:{x:b.x,y:b.y},pos:{x:(a.x+b.x)/2,y:(a.y+b.y)/2}})}
   this.fleets=this.fleets.filter(f=>f.units>0);this.resolveOutcome()
  }
- resolveOutcome(){const alive=this.factions.filter(owner=>this.sites.some(s=>s.owner===owner)||this.fleets.some(f=>f.owner===owner&&f.units>0));if(alive.length===0)this.result='draw';else if(alive.length===1)this.result=alive[0];else if(!alive.includes('blue'))this.result='defeat'}
+ resolveOutcome(){const alive=this.factions.filter(owner=>this.alive(owner));if(alive.length===0)this.result='draw';else if(alive.length===1)this.result=alive[0];else if(!alive.includes('blue'))this.result='defeat'}
  step(dt){if(this.result||!Number.isFinite(dt)||dt<=0)return;this.acc+=Math.min(dt,.30);while(this.acc>=STEP&&!this.result){this.acc-=STEP;this.advance()}}
- report(){const r={winner:this.result,time:this.time,orders:this.orders,captures:this.captures,casts:{...this.casts},retention:Math.max(0,Math.min(1,this.total('blue')/Math.max(1,this.startBlue+this.generated))),lost:this.blueLost,displaced:this.displaced,frozen:this.frozen,upgrades:{...this.upgrades},upgradeSpent:{...this.upgradeSpent},rivalCasts:Object.fromEntries(this.factions.filter(x=>x!=='blue').map(x=>[x,{...this.ownerCasts[x]}])),zoneEvents:{...this.zoneEvents},factions:[...this.factions]};const l=getLevel(this.level);return {...r,stars:grade(r,l),grading:{version:1,par:l.par,retention:l.retention}}}
- inspect(){return{level:this.level,time:this.time,tick:this.tick,cooldown:this.cooldown,cooldowns:Object.fromEntries(POWERS.map(p=>[p,this.cooldowns[p]*STEP])),orders:this.orders,captures:this.captures,blinks:this.blinks,casts:{...this.casts},result:this.result,blue:this.total('blue'),orange:this.total('orange'),violet:this.total('violet'),owners:Object.fromEntries(this.factions.map(o=>[o,this.total(o)])),report:this.result?this.report():null,fields:this.fields.map(f=>({...f,...(f.affected?{affected:[...f.affected]}:{}),...(f.orbiters?{orbiters:f.orbiters.map(x=>({...x}))}:{})})),zones:this.zoneViews(),displaced:this.displaced,frozen:this.frozen,upgrades:{...this.upgrades},upgradeSpent:{...this.upgradeSpent},zoneEvents:{...this.zoneEvents},loadout:[...this.loadout],rivalCasts:Object.fromEntries(this.factions.filter(x=>x!=='blue').map(x=>[x,{...this.ownerCasts[x]}]))}}
+ retentionBasis(){return {starting:this.startBlue,generated:this.generated,spent:this.upgradeSpent.blue,remaining:this.total('blue')}}
+ retention(){return combatRetention(this.retentionBasis())}
+ report(){const r={winner:this.result,time:this.tick/(1/STEP),orders:this.orders,captures:this.captures,casts:{...this.casts},retention:this.retention(),lost:this.blueLost,displaced:this.displaced,frozen:this.frozen,upgrades:{...this.upgrades},upgradeSpent:{...this.upgradeSpent},rivalCasts:Object.fromEntries(this.factions.filter(x=>x!=='blue').map(x=>[x,{...this.ownerCasts[x]}])),zoneEvents:{...this.zoneEvents},factions:[...this.factions]};const l=this.authored;return {...r,stars:grade(r,l),grading:{version:2,par:l.par,retention:l.retention,...this.retentionBasis()}}}
+ inspect(){return{level:this.level,time:this.time,tick:this.tick,retention:this.retention(),cooldown:this.cooldown,cooldowns:Object.fromEntries(POWERS.map(p=>[p,this.cooldowns[p]*STEP])),orders:this.orders,captures:this.captures,blinks:this.blinks,casts:{...this.casts},result:this.result,blue:this.total('blue'),orange:this.total('orange'),violet:this.total('violet'),owners:Object.fromEntries(this.factions.map(o=>[o,this.total(o)])),report:this.result?this.report():null,fields:this.fields.map(f=>({...f,...(f.affected?{affected:[...f.affected]}:{}),...(f.orbiters?{orbiters:f.orbiters.map(x=>({...x}))}:{})})),zones:this.zoneViews(),displaced:this.displaced,frozen:this.frozen,upgrades:{...this.upgrades},upgradeSpent:{...this.upgradeSpent},zoneEvents:{...this.zoneEvents},loadout:[...this.loadout],rivalCasts:Object.fromEntries(this.factions.filter(x=>x!=='blue').map(x=>[x,{...this.ownerCasts[x]}]))}}
  snapshot(){return{version:2,level:this.level,levelPin:this.levelPin,skills:[...this.skills],loadout:[...this.loadout],sites:this.sites.map(s=>({...s})),fleets:this.fleets.map(f=>({...f,target:{...f.target}})),tick:this.tick,acc:this.acc,cooldowns:{...this.cooldowns},ownerCooldowns:deep(this.ownerCooldowns),casts:{...this.casts},ownerCasts:deep(this.ownerCasts),fields:this.fields.map(f=>({...f,...(f.affected?{affected:[...f.affected]}:{}),...(f.orbiters?{orbiters:f.orbiters.map(x=>({...x}))}:{})})),nextAI:{...this.nextAI},seq:this.seq,fieldSeq:this.fieldSeq,orders:this.orders,captures:this.captures,generated:this.generated,blueLost:this.blueLost,displaced:this.displaced,frozen:this.frozen,upgrades:{...this.upgrades},upgradeSpent:{...this.upgradeSpent},zoneEvents:{...this.zoneEvents},...(this.zoneState?{zoneState:deep(this.zoneState)}:{}),result:this.result,startBlue:this.startBlue}}
  static restore(o){
-  if(!o||o.version!==2||!getLevel(o.level)||!validSkills(o.skills))throw Error('Invalid battle snapshot');const b=new Battle(o.level,o.skills,o.loadout),sameKeys=(o,keys)=>o&&Object.keys(o).sort().join('|')===[...keys].sort().join('|'),ints=(obj,keys,max=1e7)=>sameKeys(obj,keys)&&keys.every(k=>integer(obj[k],0,max));
+  if(!o||o.version!==2||!getLevel(o.level)||!validSkills(o.skills))throw Error('Invalid battle snapshot');let b=new Battle(o.level,o.skills,o.loadout);if(o.levelPin!==b.levelPin){const prior=new Battle(o.level,o.skills,o.loadout,'legacy');if(o.levelPin===prior.levelPin)b=prior}const sameKeys=(o,keys)=>o&&Object.keys(o).sort().join('|')===[...keys].sort().join('|'),ints=(obj,keys,max=1e7)=>sameKeys(obj,keys)&&keys.every(k=>integer(obj[k],0,max));
   if(o.levelPin!==b.levelPin||!Array.isArray(o.sites)||o.sites.length!==b.sites.length||!Array.isArray(o.fleets)||o.fleets.length>4000||!['tick','seq','fieldSeq','orders','captures','displaced','frozen'].every(k=>integer(o[k]))||!finite(o.acc,0,.30)||!finite(o.generated,0,1e7)||!finite(o.blueLost,0,1e7)||o.startBlue!==b.startBlue||!OUTCOMES.includes(o.result))throw Error('Invalid battle state');
   for(let i=0;i<b.sites.length;i++){const s=o.sites[i],base=b.sites[i];if(s.id!==base.id||s.x!==base.x||s.y!==base.y||s.rate!==base.rate||s.cap!==base.cap||!integer(s.development,1,s.cap)||![...b.factions,'neutral'].includes(s.owner)||!finite(s.units,0,1e6)||s.owner==='neutral'&&s.development!==base.development)throw Error('Invalid world');Object.assign(base,{units:s.units,owner:s.owner,development:s.development})}
   const fs=new Set;for(const f of o.fleets){if(!integer(f.id,1,o.seq)||fs.has(f.id)||!b.factions.includes(f.owner)||!finite(f.units,Number.MIN_VALUE,1e6)||!finite(f.x,0,1)||!finite(f.y,0,1)||!finite(f.initialUnits,Number.MIN_VALUE,1e6)||typeof f.moving!=='boolean'||!b.valid(f.target)||!integer(f.phaseUntil)||!integer(f.riftCast,0,o.fieldSeq)||typeof f.riftUsed!=='boolean'||(f.concealedUntil!==undefined&&!integer(f.concealedUntil))||(f.gravityParked!==undefined&&(typeof f.gravityParked!=='boolean'||f.gravityParked&&f.moving))||!(f.riftContact===null||b.zones.some(z=>z.kind==='rift'&&z.id===f.riftContact)))throw Error('Invalid fleet');fs.add(f.id)}

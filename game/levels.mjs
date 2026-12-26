@@ -189,8 +189,34 @@ const fungus=[
 const freezeSite=s=>Object.freeze({...s});
 const freezeLevel=l=>Object.freeze({...l,sites:Object.freeze(l.sites.map(freezeSite)),zones:Object.freeze(l.zones.map(z=>Object.freeze({...z}))),
   ai:Object.freeze([...l.ai]),rivals:Object.freeze(Object.fromEntries(Object.entries(l.rivals).map(([k,R])=>[k,Object.freeze({...R,ai:Object.freeze([...R.ai]),powers:Object.freeze([...R.powers]),skills:Object.freeze([...R.skills])})]))),rivalSkins:Object.freeze({...l.rivalSkins})});
-export const LEVELS=Object.freeze([...starlight,...reef,...verdant,...insectoid,...microbial,...crystalline,...plasma,...fauna,...warped,...fungus].map(freezeLevel));
+// Explicit authored alternate layouts. The prior campaign remains immutable solely
+// to restore a battle whose exact levelPin names that known geometry. No generated
+// coordinates or save-driven definitions. Stable IDs, par, retention, starting
+// strengths, tiers, faction count and AI stay on the original authored records.
+const legacyLevels=Object.freeze([...starlight,...reef,...verdant,...insectoid,...microbial,...crystalline,...plasma,...fauna,...warped,...fungus].map(freezeLevel));
+const revisions={
+ 11:{tag:'Ride the cross-tide',brief:'Two fleets begin at right angles. Ride the current from the isolated flank toward the crossing, or take the quieter outer moon.',positions:{a:[16,50],b:[50,16],n:[46,50],r:[72,16],e:[85,50],f:[50,86]},zones:[flow(31,49,16,.95,.08)]},
+ 15:{tag:'Split the current',brief:'The inner shoals face three outer rivals. Send different fleets along the two outward tides, or reinforce the exposed center.',positions:{a:[44,22],b:[24,65],c:[57,57],n:[18,40],r:[52,85],e:[83,22],f:[82,80],g:[13,16]},zones:[flow(63,34,15,.75,-.65,'top'),flow(65,71,13,.65,.75,'bottom')]},
+ 21:{tag:'Choose an edge',brief:'The thorn field lies between two opposing fronts. Take an edge moon to stage a safe crossing rather than forcing the center.',positions:{a:[17,28],b:[80,24],n:[49,13],r:[51,87],e:[26,77],f:[82,75]},zones:[thorn(51,49,20)]},
+ 25:{tag:'Claim the seeded hollow',brief:'Opposing footholds surround a thorn-protected cap-five moon. Stage at the quiet neutral edge, or gamble on the roundabout route to the seed.',positions:{a:[17,17],b:[82,83],n:[17,49],r:[51,17],s:[48,78],e:[83,16],f:[17,83],g:[78,49]},zones:[thorn(49,66,19)]},
+ 31:{tag:'Converge two fleets',brief:'Two neighboring nests can send allied fleets through the same hive toward the central moon. A separate outer moon offers a flank.',positions:{a:[18,32],b:[18,62],n:[48,47],r:[83,13],e:[81,45],f:[75,86]},zones:[hive(37,47,19)]},
+ 41:{tag:'Grow behind the front',brief:'A sheltered culture pocket lies between staggered starting nests. Park a reserve there while another fleet contests the outer moons.',positions:{a:[18,48],b:[48,20],n:[44,75],r:[80,40],e:[78,12],f:[80,87]},zones:[mucus(34,43,16)]},
+ 45:{tag:'Protect the living reserve',brief:'A cap-five neutral lies between two friendly footholds and three separate threats. Park a reserve in the culture near it, then invest or strike.',positions:{a:[20,42],b:[77,42],n:[50,51],r:[13,13],s:[87,13],e:[20,80],f:[78,80],g:[50,11]},zones:[mucus(50,34,14)]},
+ 51:{tag:'Choose a defended prize',brief:'The high-cap neutral lies inside a prism. Take the unprotected moon or send enough fleets to overcome the protected approach.',positions:{a:[20,48],b:[48,80],n:[49,18],r:[73,67],e:[81,21],f:[20,14]},zones:[prism(50,20,16)]},
+ 55:{tag:'Encircle the vault',brief:'The developed crown sits inside its prism, with escorts on opposite corners. Claim edge moons and converge on the center from multiple sides.',positions:{a:[18,85],b:[85,18],c:[50,12],n:[48,85],r:[18,48],e:[50,50],f:[15,15],g:[85,85]},zones:[prism(50,50,19)]},
+ 61:{tag:'Wait for the clear sky',brief:'The storm covers the important central moon. Capture it in a lull or secure the quiet edge while the ion field churns.',positions:{a:[45,73],b:[18,30],n:[57,46],r:[82,29],e:[80,70],f:[48,15]},zones:[storm(57,46,17,.65,.35,0,15)]},
+ 65:{tag:'Defend your stormbound center',brief:'Your central anchor loses production while the storm is active. Feed it from either wing, or capture quiet neutral moons and abandon the storm.',positions:{a:[49,48],b:[22,22],c:[78,78],n:[22,53],r:[78,49],e:[80,20],f:[50,83],g:[18,80]},zones:[storm(49,48,18,-.7,.5,2.2,17)]},
+ 71:{tag:'Follow a moving crossing',brief:'Opposite wings start on different corners. The migrating creature sweeps between them, carrying fleets toward the central moons.',positions:{a:[18,80],b:[77,14],n:[43,66],r:[56,30],e:[18,18],f:[78,80]},zones:[migrate(49,49,21,0,18)]},
+ 75:{tag:'Intercept the giant',brief:'The giant holds the center while both sides have outer footholds. Use a migration wake to converge, then redirect to intercept the rival flank.',positions:{a:[16,18],b:[14,80],c:[80,80],n:[49,17],r:[48,83],e:[83,17],f:[50,50],g:[15,49]},zones:[migrate(50,51,23,1.6,16)]},
+ 81:{tag:'Fold between corners',brief:'Your two scattered footholds face rivals in the opposite corners. A paired rift folds the diagonal crossing; direct edge routes remain open.',positions:{a:[15,19],b:[83,81],n:[46,17],r:[54,83],e:[80,18],f:[16,78]},zones:[...pair(29,32,71,65,9)]},
+ 85:{tag:'Return to the broken ring',brief:'The Hollow Sun has become a scattered ring around a rival crown. Two rift pairs bridge different sections; choose a shortcut or defend your outer worlds.',positions:{a:[15,49],b:[62,15],c:[65,85],n:[37,15],r:[20,82],e:[85,18],f:[50,50],g:[83,82]},zones:[...pair(27,34,77,61,9,'central'),...pair(31,73,72,30,7,'side')]},
+ 91:{tag:'Feed the living colony',brief:'Capture the middle neutral inside the shared colony to send a spore bloom to your neighboring worlds, then press toward the farther moon.',positions:{a:[20,35],b:[68,35],n:[44,35],r:[44,66],e:[20,82],f:[68,82]},zones:[mycelium(44,35,26)]}
+};
+export const REVISED_LEVEL_IDS=Object.freeze(Object.keys(revisions).map(Number));
+const revise=l=>{const r=revisions[l.id];if(!r)return l;return freezeLevel({...l,tag:r.tag,brief:r.brief,sites:l.sites.map(s=>{const p=r.positions[s.id];if(!p)throw Error('Missing revised site');return {...s,x:p[0]/100,y:p[1]/100}}),zones:r.zones})};
+export const LEVELS=Object.freeze(legacyLevels.map(revise));
 export const getLevel=n=>LEVELS[Number(n)-1]?.id===Number(n)?LEVELS[Number(n)-1]:null;
+export const getLegacyLevel=n=>legacyLevels[Number(n)-1]?.id===Number(n)?legacyLevels[Number(n)-1]:null;
 
 /** Stable record identifiers remain numeric append-only. Display and navigation use campaign order. */
 export const CAMPAIGN_ORDER=Object.freeze([...Array.from({length:80},(_,i)=>i+1),...Array.from({length:10},(_,i)=>i+91),...Array.from({length:10},(_,i)=>i+81)]);

@@ -8,7 +8,7 @@ def('gravity','Gravity','Gravity Well','point','any',26,'#b469ff','Pull rival fl
 def('orbital','Gravity','Orbital Lens','point','any',28,'#bd99ff','Catch rival fleets in a true orbit, then release them onto their original course. Placement determines the direction.',.20,5),
 def('singularity','Gravity','Singularity','point','any',42,'#d994ff','A dense singularity pulls rivals toward its center and briefly stalls nearby movement.',.24,5),
 def('stasis','Stasis','Time Fold','point','any',30,'#9de6ff','Freeze rival fleets and production within the fold. When free, fleets resume their original course.',.17,4),
-def('chronosurge','Stasis','Chrono Surge','site','friendly',36,'#a8f7de','Charge a held world for six seconds. Your next different equipped power gets half its normal cooldown, once.',.20,6),
+def('chronosurge','Stasis','Chrono Surge','site','friendly',36,'#a8f7de','Requires another equipped power that will be ready within six seconds. Charge a held world; your next different power used in that window gets half its usual cooldown.',.20,6),
 def('flare','Sunflare','Solar Flare','point','any',24,'#ffcf8c','A burst removes a limited number of rival fleet units in the chosen area.',.18),
 def('corona','Sunflare','Corona','site','friendly',30,'#ffe2a2','Shield a friendly world with a finite shield that absorbs incoming rival units.',0,8),
 def('heliostat','Sunflare','Heliostat','site','friendly',35,'#fff0a2','Concentrate sunlight to temporarily increase production at a selected friendly world.',0,8),
@@ -33,8 +33,8 @@ upgrade('stasis-safe','Stasis','Safe Passage','stasis',2,5,'stasis','Friendly fl
 active('recall',2,8),active('flare',3,10),active('surge',3,12),active('veil',3,15),active('orbital',3,18),active('corona',3,20),active('harvest',3,23),active('shadow',3,25),active('tidewall',3,28),active('heliostat',3,30),active('chronosurge',4,33),active('arc',4,36),active('mass-eject',4,42),active('undertow',4,47),active('singularity',5,54),active('rift',5,61),
 upgrade('recall-group','Blink','Homeward Constellation','recall',3,26,'recall','Recall all selected traveling or parked fleets instead of only one.'),
 upgrade('gravity-deep','Gravity','Event Horizon','singularity',3,65,'singularity','Rivals caught near the center remain stalled for longer; the field persists two seconds more.'),
-upgrade('temporal-shelter','Stasis','Stillwater','chronosurge',3,46,'chronosurge','Friendly fleets inside the charged world’s time field phase through hostile fleets while the field lasts.'),
-upgrade('flare-chain','Sunflare','Crownfire','flare',3,31,'flare','A Solar Flare also burns an additional nearby rival fleet outside its primary radius.'),
+upgrade('temporal-shelter','Stasis','Stillwater','chronosurge',3,46,'chronosurge','Friendly fleets inside the charged worldâ€™s time field phase through hostile fleets while the field lasts.'),
+upgrade('flare-chain','Sunflare','Crownfire','flare',3,31,'flare','Solar Flare can also burn a nearby rival fleet outside its radius if damage remains: 18 total units, up to 7 per fleet.'),
 upgrade('corona-reflect','Sunflare','Solar Mirror','corona',3,45,'corona','Corona absorbs more actual incoming units before fading.'),
 upgrade('harvest-bloom','Sunflare','Star Harvest','harvest',3,40,'harvest','Harvest converts up to twelve neutral units instead of eight.'),
 upgrade('veil-swarm','Eclipse','Night Crossing','veil',3,41,'veil','Friendly fleets stay concealed for two seconds after leaving Veil.'),
@@ -50,3 +50,16 @@ export function validLoadout(loadout,ids=[]){return Array.isArray(loadout)&&load
 export function normalizeLoadout(loadout,ids=[]){if(loadout==null)return defaultLoadout(ids);if(!validLoadout(loadout,ids))throw Error('Equip one to three owned powers');return [...loadout]}
 export function grade(report,level){if(!report||report.winner!=='blue')return 0;return report.time<=level.par&&report.retention>=level.retention?3:report.time<=level.par*1.8?2:1}
 
+
+// Units consumed by paid upgrades are removed from the available combat pool.
+export function combatRetention({starting,generated,spent,remaining}){return Math.max(0,Math.min(1,remaining/Math.max(1,starting+generated-spent)))}
+// Preserve historical v1 receipts; never retroactively regrade earned stars. V2
+// records the auditable denominator inputs and successful paid upgrade counter.
+export function validGradingReceipt(report,g){
+ const finite=(n,min,max)=>Number.isFinite(n)&&n>=min&&n<=max,integer=(n,min,max)=>Number.isInteger(n)&&finite(n,min,max);
+ if(!g||!finite(g.par,1,1e6)||!finite(g.retention,0,1)||report.stars!==grade(report,g))return false;
+ if(g.version===1)return true;
+ if(g.version!==2||!finite(g.starting,0,1e7)||!finite(g.generated,0,1e7)||!finite(g.remaining,0,1e7)||!integer(g.spent,0,1e7)||!integer(report.upgrades?.blue,0,1e7)||report.upgradeSpent?.blue!==g.spent)return false;
+ if(g.spent<10*report.upgrades.blue||g.spent>28*report.upgrades.blue||g.spent>g.starting+g.generated+1e-7||g.remaining>g.starting+g.generated-g.spent+1e-6)return false;
+ return report.retention===combatRetention(g);
+}

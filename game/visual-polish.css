@@ -1,0 +1,16 @@
+/* Optional layout polish. Scoped to semantic previews and Field Guide only. */
+.power-preview:has(.av-preview){border-radius:12px;filter:none;background:#040b22;overflow:hidden}
+.power-preview .av-preview{border-radius:10px;max-height:150px}
+#guide-content{overflow:auto;min-height:0;padding:6px 2px 16px}
+.av-guide-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:12px;max-width:1150px;margin:auto}
+.av-guide-card{overflow:hidden;border-radius:16px;background:#071125;border:1px solid color-mix(in srgb,var(--guide-accent),transparent 63%);box-shadow:0 8px 22px #0008}
+.guide-hero{padding:14px;background-size:cover;background-position:center;min-height:82px;display:flex;flex-direction:column;justify-content:end}
+.guide-hero h2{font:400 23px Georgia,serif;color:#f9f6ec;text-shadow:0 2px 5px #000}.guide-index{font-size:11px;font-weight:700;letter-spacing:.09em;color:var(--guide-accent);text-transform:uppercase}
+.guide-art{display:grid;grid-template-columns:1fr 1fr .85fr;padding:6px;gap:6px;align-items:end;background:radial-gradient(ellipse at 50% 45%,#173053,#071125 80%)}
+.guide-image{margin:0;display:grid;min-width:0;justify-items:center;gap:4px}
+.guide-image img{width:100%;height:clamp(85px,23vw,125px);max-width:150px;object-fit:contain;filter:drop-shadow(0 0 7px #73cfff35)}.guide-image:last-child img{height:clamp(68px,17vw,92px);object-fit:contain}
+.guide-image figcaption{font-size:11px;color:#d6e8fe;line-height:1.2;text-align:center}
+.guide-copy{padding:10px 12px 13px;display:grid;gap:4px;color:#d7e5f8;font-size:13px;line-height:1.4}.guide-copy strong{font-size:12px;color:var(--guide-accent)}
+@media(max-width:739px){.power-detail:has(.av-preview){grid-template-columns:minmax(90px,35%) 1fr;gap:7px}}
+@media(max-height:430px) and (orientation:landscape){.power-detail:has(.av-preview){grid-template-columns:minmax(85px,33%) 1fr}.power-preview .av-preview{max-height:110px}}
+@media(min-height:760px) and (max-width:739px){.power-detail:has(.av-preview){grid-template-columns:minmax(110px,43%) 1fr}.power-preview .av-preview{max-height:145px}}
