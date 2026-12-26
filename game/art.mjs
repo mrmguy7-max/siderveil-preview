@@ -42,11 +42,13 @@ const STYLES=Object.freeze({
 const UNIT_FRAMES=Object.freeze({original:['starlight-0'],aurora:['starlight-0'],reef:['reef-0','reef-1'],verdant:['verdant-0'],'verdant-mycelial':['verdant-mycelial-0'],insectoid:['insectoid-0','insectoid-1','insectoid-2','insectoid-1'],'insectoid-lens':['insectoid-0','insectoid-1','insectoid-2','insectoid-1'],microbial:['microbial-0'],crystalline:['crystalline-0'],plasma:['plasma-0'],fauna:['fauna-0','fauna-1'],fungus:['fungus-0','fungus-1'],warped:['warped-0']});
 const UNIT_RATE=Object.freeze({reef:3.1,insectoid:8.5,'insectoid-lens':8.5,fauna:3.8,fungus:2.6});
 const maturity=tier=>clamp(Math.floor(Number(tier)||1),1,5);
+// Authored Reef tiers preserve actual open-water geometry; interpolation would fill the mature crescent.
+const REEF_STAGES=Object.freeze({2:'art/site-reef-tier-2.webp',3:'art/site-reef-tier-3.webp',4:'art/site-reef-tier-4.webp'});
 const extent=(r,tier)=>Math.min((Math.max(23,r+9)-1)/1.12,r*[.99,1.06,1.13,1.20,1.27][maturity(tier)-1]);
 export function createArtRenderer(ctx){
  const images=new Map(),materials=new Map(),sprites=new Map(),pending=new Map(),units=new Map(),trails=new Map(),mips=new WeakMap();
  function loadImage(key,path){if(!pending.has(key)){const img=new Image();images.set(key,img);pending.set(key,new Promise(resolve=>{img.onload=()=>resolve(true);img.onerror=()=>resolve(false);img.src=path}))}return pending.get(key)}
- function load(id){const d=artForSkin(id),frames=UNIT_FRAMES[d.id]??UNIT_FRAMES.original;return Promise.all([loadImage(d.id,d.texture),...(d.young?[loadImage(d.id+'/young',d.young)]:[]),...new Set(frames)].map(x=>typeof x==='string'?loadImage('unit/'+x,'art/unit-'+x+'.webp'):x)).then(a=>a.every(Boolean))}
+ function load(id){const d=artForSkin(id),frames=UNIT_FRAMES[d.id]??UNIT_FRAMES.original;return Promise.all([loadImage(d.id,d.texture),...(d.young?[loadImage(d.id+'/young',d.young)]:[]),...(d.id==='reef'?Object.entries(REEF_STAGES).map(([tier,path])=>loadImage('reef/tier/'+tier,path)):[]),...new Set(frames)].map(x=>typeof x==='string'?loadImage('unit/'+x,'art/unit-'+x+'.webp'):x)).then(a=>a.every(Boolean))}
  function loaded(key){const img=images.get(key);return img?.complete&&img.naturalWidth?img:null}
  // Repeated half-size high-quality resampling is cached by source. This avoids
  // tiny tactical material becoming noisy alias patterns during 384→24px draws.
@@ -56,11 +58,11 @@ export function createArtRenderer(ctx){
   return current
  }
  function ownerFilter(g,d,owner){if(owner==='orange')g.filter='hue-rotate(194deg) saturate(1.35)';else if(owner==='violet')g.filter='hue-rotate(106deg) saturate(1.15)';else if(owner==='neutral')g.filter='grayscale(.88) sepia(.10) saturate(.72)';else if(d.hue)g.filter='hue-rotate('+d.hue+'deg) saturate(1.04)'}
- function coherentTint(g,d,owner,w){
+ function coherentTint(g,d,owner,w,site=false){
   if(d.id==='original'||owner==='blue'&&!d.young)return;
   if(owner==='blue'&&d.id!=='reef')return;
   const im=g.getImageData(0,0,w,w),px=im.data,lo=owner==='orange'?[17,18,36]:owner==='violet'?[18,16,40]:owner==='neutral'?[18,25,39]:[4,28,43],mid=owner==='orange'?[192,80,40]:owner==='violet'?[133,74,170]:owner==='neutral'?[112,134,145]:[22,147,176],hi=owner==='orange'?[255,207,146]:owner==='violet'?[250,196,249]:owner==='neutral'?[210,225,227]:[204,247,255];
-  const tint=owner==='neutral'?.70:owner==='blue'?.42:.78;
+  const tint=owner==='neutral'?.70:owner==='blue'?(site&&d.id==='reef'?.22:.42):.78;
   for(let i=0;i<px.length;i+=4){if(!px[i+3])continue;let v=(Math.max(px[i],px[i+1],px[i+2])*.55+(px[i]+px[i+1]+px[i+2])/3*.45)/255;v=Math.pow(clamp((v-.06)/.89,0,1),.96);const k=v<.56?v/.56:(v-.56)/.44,a=v<.56?lo:mid,z=v<.56?mid:hi;for(let j=0;j<3;j++)px[i+j]=Math.round((a[j]+(z[j]-a[j])*k)*tint+px[i+j]*(1-tint))}
   g.putImageData(im,0,0);
  }
@@ -68,7 +70,10 @@ export function createArtRenderer(ctx){
   const d=artForSkin(id),level=maturity(tier),key=d.id+'/'+owner+'/'+level;if(materials.has(key))return materials.get(key);
   const mature=loaded(d.id),young=d.young?loaded(d.id+'/young'):null;if(!mature||d.young&&!young){load(d.id);return null}
   const tile=document.createElement('canvas');tile.width=tile.height=384;const g=tile.getContext('2d'),D=384;
-  if(!young){ownerFilter(g,d,owner);g.drawImage(mature,0,0,D,D);g.filter='none'}
+  if(d.id==='reef'){
+   const authored=level===1?young:level===5?mature:loaded('reef/tier/'+level);if(!authored){load(d.id);return null}
+   ownerFilter(g,d,owner);g.drawImage(authored,0,0,D,D);g.filter='none';
+  }else if(!young){ownerFilter(g,d,owner);g.drawImage(mature,0,0,D,D);g.filter='none'}
   else if(level===1){ownerFilter(g,d,owner);g.drawImage(young,0,0,D,D);g.filter='none'}
   else if(level===5){ownerFilter(g,d,owner);g.drawImage(mature,0,0,D,D);g.filter='none'}
   else{
@@ -80,14 +85,14 @@ export function createArtRenderer(ctx){
    for(let y=0;y<D;y++)for(let x=0;x<D;x++){let k=(y*D+x)*4;if(!px[k+3])continue;const X=(x-D/2)/(D/2),Y=(y-D/2)/(D/2),r=Math.hypot(X,Y),a=Math.atan2(Y,X),edge=base+wave*(.65*Math.sin(a*3+seed)+.35*Math.cos(a*5-seed));const alpha=clamp((edge-r)/.13+.55,0,1);px[k+3]=Math.round(px[k+3]*alpha)}
    o.putImageData(im,0,0);g.drawImage(overlay,0,0);
   }
-  coherentTint(g,d,owner,D);materials.set(key,tile);return tile;
+  coherentTint(g,d,owner,D,true);materials.set(key,tile);return tile;
  }
  function siteEnvelope({r,tier=1,skin='original'}){return Math.min(Math.max(23,r+9)-1,Math.max(extent(r,tier)*1.12,maturity(tier)>=2?r*1.28:0))}
  function drawSite({x,y,r,owner='neutral',skin='original',t=0,reduce=false,tier=1,cap=5}){
   const d=artForSkin(skin),c=owner==='blue'?d.palette:OWNER_COLORS[owner]??OWNER_COLORS.neutral,rim=OWNER_RIMS[owner]??OWNER_RIMS.neutral,level=maturity(tier),phase=reduce?0:t,texture=material(d.id,owner,level),size=extent(r,level),solar=d.id==='original'||d.id==='aurora';
   ctx.save();ctx.translate(x,y);
   const glow=ctx.createRadialGradient(0,0,r*.35,0,0,size*1.65);glow.addColorStop(0,c[1]+'35');glow.addColorStop(.55,c[1]+'12');glow.addColorStop(1,c[1]+'00');ctx.fillStyle=glow;ctx.fillRect(-size*1.65,-size*1.65,size*3.3,size*3.3);
-  if(texture){ctx.save();const rot=x*.005+y*.004+phase*(d.style==='geometric'?.006:.018);ctx.rotate(rot);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='low';ctx.drawImage(mip(texture,size*2),-size,-size,size*2,size*2);ctx.restore()}
+  if(texture){ctx.save();const rot=d.id==='reef'?.10*Math.sin((x+y)*.01+phase*.20):x*.005+y*.004+phase*(d.style==='geometric'?.006:.018);ctx.rotate(rot);ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='low';ctx.drawImage(mip(texture,size*2),-size,-size,size*2,size*2);ctx.restore()}
   else {const g=ctx.createRadialGradient(-r*.25,-r*.28,0,0,0,size*.85);g.addColorStop(0,c[0]);g.addColorStop(.23,c[1]);g.addColorStop(.88,c[2]);g.addColorStop(1,c[0]);disc(ctx,0,0,size*.85,g)}
   // Compact and theme-specific orbital marks. These are never part of hits.
   const dec=Math.min(2.5,Math.max(1.2,r*.065)),orbit=Math.max(size*.72,Math.min(Math.max(23,r+9)-1-dec,r*1.28-dec)),a0=x*.01+phase*.28;
